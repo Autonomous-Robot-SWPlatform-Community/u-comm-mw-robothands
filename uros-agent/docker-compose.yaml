@@ -1,0 +1,26 @@
+services:
+  micro-ros-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: micro-ros-agent:humble
+    container_name: uros-agent
+    network_mode: host
+    environment:
+      - ROS_DOMAIN_ID=0
+      - ROS_DISTRO=humble
+        # - FASTRTPS_DEFAULT_PROFILES_FILE=/fastdds_profile.xml
+    restart: unless-stopped
+    command: >
+      ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888
+    # 필요시 다른 프로토콜 사용 예시:
+    # command: ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyUSB0
+    # command: ros2 run micro_ros_agent micro_ros_agent tcp4 --port 8888
+
+    # Serial 통신이 필요한 경우 장치 마운트
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0
+
+    # 볼륨 마운트 (개발 시 유용)
+    # volumes:
+    #   - ./src:/uros_ws/src
