@@ -3,9 +3,11 @@
 ## Partition Setting
 ```sh
 cp microros/firmware/include/* $(Partition Path)/lib
-cp microros/firmware/libmicroros.a $(Partition Path)/microros
+cp microros/firmware/libmicroros.a $(Partition Path)/lib/microros
 cp microros_custom_transport* $(Partition Path)/src/
 cp current.c $(Partition Path)/src/
+cp rtworks.json $(Builder Path)/
+cp build_config.json $(Builder Path)/
 ```
 
 
@@ -36,3 +38,10 @@ ln -sf ~/rtworks/builder/load.scr load.scr
 
 python3 remote.py -b t2080rdb
 ```
+
+## rtworks
+- host : ubuntu 22.04
+- toolchain : arm-none-eabi-7.3.0_20230102_ubuntu20.04_x86_64.tar.xz
+- kernel : prototype
+- partition : prototype
+- builder : master
