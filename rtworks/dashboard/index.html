@@ -110,6 +110,16 @@
 <script>
 const $ = id => document.getElementById(id);
 
+// pre 내용 갱신 — 사용자가 위로 스크롤해 둔 경우가 아니면 맨 아래에 고정
+function setLog(id, text) {
+  const el = $(id);
+  const stick = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
+  if (el.textContent !== text) {
+    el.textContent = text;
+    if (stick) el.scrollTop = el.scrollHeight;
+  }
+}
+
 function setState(cardId, cls, label) {
   const card = $(cardId);
   card.classList.remove('ok', 'warn', 'bad');
@@ -127,7 +137,7 @@ function render(d) {
 
   $('stm32-power').textContent = d.power || '—';
   $('stm32-pub').textContent = d.stm32_last_pub || '(없음)';
-  $('stm32-log').textContent = (d.uart || []).join('\n') || '(UART 출력 없음)';
+  setLog('stm32-log', (d.uart || []).join('\n') || '(UART 출력 없음)');
   const pubOk = /pub #|publishing/.test(d.stm32_last_pub || '');
   if (d.power !== 'ON') setState('card-stm32', 'bad', '전원 꺼짐');
   else if (rb.active)   setState('card-stm32', 'warn', '리부트 중');
@@ -137,7 +147,7 @@ function render(d) {
   const ag = d.agent || {};
   $('agent-container').textContent = ag.container || d.board_error || '—';
   $('agent-port').textContent = ag.listening ? '리슨 중' : '리슨 안 함';
-  $('agent-log').textContent = (ag.log || []).join('\n') || '(로그 없음)';
+  setLog('agent-log', (ag.log || []).join('\n') || '(로그 없음)');
   if (d.board_error)               setState('card-agent', 'bad', '접속 불가');
   else if (/^Up/.test(ag.container || '') && ag.listening)
                                    setState('card-agent', 'ok', '정상');
@@ -147,7 +157,7 @@ function render(d) {
   $('sub-container').textContent = sb.container || d.board_error || '—';
   const recv = (sb.log || []).filter(l => l.includes('recv'));
   $('sub-recv').textContent = recv.length ? recv[recv.length - 1] : '(없음)';
-  $('sub-log').textContent = (sb.log || []).join('\n') || '(로그 없음)';
+  setLog('sub-log', (sb.log || []).join('\n') || '(로그 없음)');
   if (d.board_error)               setState('card-sub', 'bad', '접속 불가');
   else if (/^Up/.test(sb.container || '') && recv.length)
                                    setState('card-sub', 'ok', '수신 중');

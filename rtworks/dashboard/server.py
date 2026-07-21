@@ -37,6 +37,31 @@ _cache = {"ts": 0.0, "data": None}
 _cache_lock = threading.Lock()
 _reboot = {"active": False, "started": 0.0, "msg": ""}
 
+# UART 누적 이력 — 캡처 스냅샷을 겹침 병합으로 이어붙인다
+_uart_hist = []
+_uart_lock = threading.Lock()
+UART_HIST_MAX = 600
+
+
+def uart_merge(new_lines):
+    with _uart_lock:
+        if not new_lines:
+            return list(_uart_hist)
+        if not _uart_hist:
+            _uart_hist.extend(new_lines)
+        else:
+            anchor = _uart_hist[-1]
+            for i in range(len(new_lines) - 1, -1, -1):
+                if new_lines[i] == anchor:
+                    _uart_hist.extend(new_lines[i + 1:])
+                    break
+            else:
+                if new_lines:
+                    _uart_hist.append("··· (캡처 간격 사이 유실 가능) ···")
+                    _uart_hist.extend(new_lines)
+        del _uart_hist[:-UART_HIST_MAX]
+        return list(_uart_hist)
+
 
 def collect_status():
     result = {}
@@ -48,9 +73,9 @@ def collect_status():
             "--format '{{.Names}}|{{.Status}}';"
             "echo ===AGENTLOG===;"
             "docker logs --tail 3000 microros-agent-pure 2>&1"
-            " | grep -aE '(info|error|warn)[[:space:]]+[|]' | tail -6;"
+            " | grep -aE '(info|error|warn)[[:space:]]+[|]' | tail -30;"
             "echo ===SUBLOG===;"
-            "docker logs --tail 6 microros-sub 2>&1;"
+            "docker logs --tail 30 microros-sub 2>&1;"
             "echo ===PORT===;"
             "netstat -ulpn 2>/dev/null | grep -w 8888 || echo NOLISTEN\"")
         if rc != 0:
@@ -76,11 +101,11 @@ def collect_status():
             "container": containers.get("microros-agent-pure", "not found"),
             "listening": any("8888" in l for l in sections.get("PORT", [])
                              if "NOLISTEN" not in l),
-            "log": agent_log[-6:],
+            "log": agent_log[-30:],
         }
         result["sub"] = {
             "container": containers.get("microros-sub", "not found"),
-            "log": sections.get("SUBLOG", [])[-6:],
+            "log": sections.get("SUBLOG", [])[-30:],
         }
 
     def get_sonoff():
@@ -88,12 +113,12 @@ def collect_status():
         result["power"] = out if rc == 0 else "UNKNOWN"
 
     def get_uart():
-        rc, out = sh(f"bash {BOARD_SH} read stm32mp1 2>/dev/null | tail -10",
+        rc, out = sh(f"bash {BOARD_SH} read stm32mp1 100 2>/dev/null",
                      timeout=8)
         lines = [l for l in out.splitlines()
                  if l.strip() and "Minicom" not in l and "CTRL-A" not in l] \
             if rc == 0 else []
-        result["uart"] = lines[-6:]
+        result["uart"] = uart_merge(lines)
         pub = [l for l in lines if "pub #" in l or "publishing" in l]
         result["stm32_last_pub"] = pub[-1].strip() if pub else ""
 
