@@ -185,6 +185,27 @@ stm32 ◀── /rtworks_pong ◀── agent ◀──┘        RTT = now − 
 | **단방향 (RTT/2)** | **~247 µs** |
 | 손실 | 0 / 350 |
 
+## 8-1. FTL(First-Time Latency) — discovery 포함 첫 메시지 지연
+
+정상상태가 아니라 **구독이 새로 생겨 discovery/매칭을 거쳐 첫 메시지가 도착할 때까지**를
+측정. 구독자 쪽 시계 하나로 `구독 생성 완료 → 첫 콜백` 차분 (동기화 불필요).
+양쪽이 서로 100Hz 지속 발행 + 구독 30회 생성/삭제 반복하는 대칭 하니스.
+
+**실측 (30/30 성공, BEST_EFFORT/KEEP_LAST(1), XML 모드):**
+
+| 방향 (구독자) | 구독 생성 p50 | first_msg avg | p50 | p90 | max |
+|---|---|---|---|---|---|
+| **FTL-A: stm32** | 2.05 ms | **986 µs** | 1.37 ms | 1.51 ms | 2.37 ms |
+| **FTL-B: SRDK-II** | 758 µs | **1.56 ms** | 2.20 ms | 2.25 ms | 2.29 ms |
+
+- 초기화 구간(stm32, 부팅당 1회): transport 5µs / ping_agent 569µs / support 399µs /
+  node_init 5.1ms / pub_init 2.3ms → **총 설정 ~8.4ms**
+- 분포가 이봉(bimodal): ~20–60µs(구독 완료 직후 100Hz 샘플이 바로 도착)와
+  ~1.4–2.2ms(discovery/매칭 후 다음 샘플) 두 무리
+- 하니스: partition `src/microros/microros_app.c`(FTL 모드), srdk2_client `app/ftl.c`,
+  실행은 `deploy.sh run-ftl` + 보드 리부트. ⚠️ FTL-B는 stm32 발행이 안정된 뒤
+  컨테이너를 재시작해야 클린 샘플 (부팅 대기시간이 섞이면 avg 오염)
+
 ## 9. 남은 항목 (STEP 2 후보)
 
 - [ ] SRDK-II의 **구 docker 이미지/컨테이너 정리** (microros-agent:* 7개 등 — 사용자 확인 대기)
