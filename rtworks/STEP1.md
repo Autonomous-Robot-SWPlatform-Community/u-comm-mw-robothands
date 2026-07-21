@@ -206,6 +206,24 @@ stm32 ◀── /rtworks_pong ◀── agent ◀──┘        RTT = now − 
   실행은 `deploy.sh run-ftl` + 보드 리부트. ⚠️ FTL-B는 stm32 발행이 안정된 뒤
   컨테이너를 재시작해야 클린 샘플 (부팅 대기시간이 섞이면 avg 오염)
 
+## 8-2. FTL 심화 — 등록·discovery를 측정 창에 포함하면
+
+"왜 이렇게 빠른가?"라는 질문에서 출발한 3단계 비교. **어디까지를 '처음'으로 보느냐**에
+따라 첫 메시지 지연은 두 자릿수 배로 달라진다:
+
+| 측정 창 | first p50 | total p50 | 비고 |
+|---|---|---|---|
+| ① 구독 등록만 반복 (8-1절) | 1.4–2.2 ms | ~3 ms | participant/세션은 기존 것 재사용 — discovery **퇴화** |
+| ② **세션부터 전부** (FTL-FULL, stm32) | **71.2 ms** | **77.6 ms** (min 7.5 / max 103) | 새 participant → agent 내부 Fast-DDS discovery 처음부터 |
+| ③ **host PC 네이티브 구독자** (FTL-D, 네트워크 discovery) | **4.2 ms** (max 74) | ~9.6 ms | host↔SRDK-II 멀티캐스트 PDP/EDP 실측 |
+
+②의 p50 분해: session 370µs → participant 등록 3.6ms → 구독 등록 2.4ms → **첫 수신 71.2ms**.
+first가 지배적이며 ~71ms에 몰려 있는 것은 Fast-DDS discovery announcement 주기에 걸리는
+시간(주기 미스 시 max ~100ms대). ①이 ms 수준으로 빨랐던 이유가 정확히 이 비용의 부재였다.
+
+- 하니스: ② partition `microros_app.c`(FTL-FULL 모드), ③ `dashboard/host_ftl_discovery.py`
+  (`docker run --net host ros:humble`로 실행, stm32의 /ftl_b 지속 발행 필요)
+
 ## 9. 남은 항목 (STEP 2 후보)
 
 - [ ] SRDK-II의 **구 docker 이미지/컨테이너 정리** (microros-agent:* 7개 등 — 사용자 확인 대기)
