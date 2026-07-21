@@ -50,7 +50,7 @@
         "-DRMW_UXRCE_MAX_HISTORY=4",
         "-DRMW_UXRCE_STREAM_HISTORY=4",
         "-DRMW_UXRCE_TRANSPORT=custom",
-        "-DRMW_UXRCE_CREATION_MODE=bin"
+        "-DRMW_UXRCE_CREATION_MODE=xml"
       ]
     }
   }

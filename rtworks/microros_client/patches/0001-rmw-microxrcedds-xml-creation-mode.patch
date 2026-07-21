@@ -1,0 +1,261 @@
+diff --git a/uros/rmw_microxrcedds/rmw_microxrcedds_c/CMakeLists.txt b/uros/rmw_microxrcedds/rmw_microxrcedds_c/CMakeLists.txt
+index 4a4104a..c714d88 100644
+--- a/uros/rmw_microxrcedds/rmw_microxrcedds_c/CMakeLists.txt
++++ b/uros/rmw_microxrcedds/rmw_microxrcedds_c/CMakeLists.txt
+@@ -44,7 +44,7 @@ endif()
+ # --- RMW CONFIGURATION ---
+ set(RMW_UXRCE_TRANSPORT "udp" CACHE STRING "Sets Micro XRCE-DDS transport to use. (udp | tcp | serial | custom)")
+ set(RMW_UXRCE_IPV "ipv4" CACHE STRING "Sets Micro XRCE-DDS IP version to use. (ipv4 | ipv6)")
+-set(RMW_UXRCE_CREATION_MODE "bin" CACHE STRING "Sets creation mode in Micro XRCE-DDS. (bin | refs)")
++set(RMW_UXRCE_CREATION_MODE "bin" CACHE STRING "Sets creation mode in Micro XRCE-DDS. (bin | refs | xml)")
+ set(RMW_UXRCE_MAX_HISTORY "8" CACHE STRING
+   "This value sets the number of history slots available for RMW subscriptions, requests and replies")
+ set(RMW_UXRCE_MAX_SESSIONS "1" CACHE STRING "This value sets the maximum number of Micro XRCE-DDS sessions.")
+@@ -63,6 +63,7 @@ set(RMW_UXRCE_NODE_NAME_MAX_LENGTH "60" CACHE STRING "This value sets the maximu
+ set(RMW_UXRCE_TOPIC_NAME_MAX_LENGTH "60" CACHE STRING "This value sets the maximum number of characters for a topic name.")
+ set(RMW_UXRCE_TYPE_NAME_MAX_LENGTH "100" CACHE STRING "This value sets the maximum number of characters for a type name.")
+ set(RMW_UXRCE_REF_BUFFER_LENGTH "100" CACHE STRING "This value sets the maximum number of characters for a reference buffer.")
++set(RMW_UXRCE_XML_BUFFER_LENGTH "600" CACHE STRING "This value sets the maximum number of characters for an entity creation XML buffer (xml creation mode).")
+ set(RMW_UXRCE_PUBLISH_RELIABLE_TIMEOUT "1000" CACHE STRING
+   "This value sets the default time to wait for a publication in a reliable mode in milliseconds.")
+ 
+@@ -164,8 +165,18 @@ endif()
+ 
+ # Create entities type define macros.
+ set(RMW_UXRCE_USE_REFS OFF)
++set(RMW_UXRCE_USE_XML OFF)
+ if(${RMW_UXRCE_CREATION_MODE} STREQUAL "refs")
+   set(RMW_UXRCE_USE_REFS ON)
++elseif(${RMW_UXRCE_CREATION_MODE} STREQUAL "xml")
++  set(RMW_UXRCE_USE_XML ON)
++endif()
++
++# Entity naming buffer must hold a full XML document in xml mode.
++if(RMW_UXRCE_USE_XML)
++  set(RMW_UXRCE_ENTITY_NAMING_BUFFER "${RMW_UXRCE_XML_BUFFER_LENGTH}")
++else()
++  set(RMW_UXRCE_ENTITY_NAMING_BUFFER "${RMW_UXRCE_REF_BUFFER_LENGTH}")
+ endif()
+ 
+ # Set install directories
+diff --git a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/config.h.in b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/config.h.in
+index 22cd6dd..42c59ab 100644
+--- a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/config.h.in
++++ b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/config.h.in
+@@ -10,6 +10,7 @@
+ #cmakedefine RMW_UXRCE_TRANSPORT_IPV4
+ #cmakedefine RMW_UXRCE_TRANSPORT_IPV6
+ #cmakedefine RMW_UXRCE_USE_REFS
++#cmakedefine RMW_UXRCE_USE_XML
+ #cmakedefine RMW_UXRCE_ALLOW_DYNAMIC_ALLOCATIONS
+ #cmakedefine RMW_UXRCE_GRAPH
+ #cmakedefine RMW_UROS_ERROR_HANDLING
+@@ -71,6 +72,6 @@
+ #define RMW_UXRCE_TOPIC_NAME_MAX_LENGTH @RMW_UXRCE_TOPIC_NAME_MAX_LENGTH@
+ #define RMW_UXRCE_TYPE_NAME_MAX_LENGTH @RMW_UXRCE_TYPE_NAME_MAX_LENGTH@
+ 
+-#define RMW_UXRCE_ENTITY_NAMING_BUFFER_LENGTH @RMW_UXRCE_REF_BUFFER_LENGTH@
++#define RMW_UXRCE_ENTITY_NAMING_BUFFER_LENGTH @RMW_UXRCE_ENTITY_NAMING_BUFFER@
+ 
+ #endif  // RMW_MICROXRCEDDS_CONFIG_H
+diff --git a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_microxrcedds_topic.c b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_microxrcedds_topic.c
+index 96818d9..7a998f9 100644
+--- a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_microxrcedds_topic.c
++++ b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_microxrcedds_topic.c
+@@ -65,6 +65,20 @@ create_topic(
+     &custom_node->context->session,
+     *custom_node->context->creation_stream, custom_topic->topic_id,
+     custom_node->participant_id, rmw_uxrce_entity_naming_buffer, UXR_REPLACE | UXR_REUSE);
++#elif defined(RMW_UXRCE_USE_XML)
++  if (!build_topic_xml(
++      topic_name, message_type_support_callbacks, qos_policies,
++      rmw_uxrce_entity_naming_buffer,
++      sizeof(rmw_uxrce_entity_naming_buffer)))
++  {
++    RMW_UROS_TRACE_MESSAGE("failed to generate xml request for topic creation")
++    goto fail;
++  }
++
++  topic_req = uxr_buffer_create_topic_xml(
++    &custom_node->context->session,
++    *custom_node->context->creation_stream, custom_topic->topic_id,
++    custom_node->participant_id, rmw_uxrce_entity_naming_buffer, UXR_REPLACE | UXR_REUSE);
+ #else
+   static char full_topic_name[RMW_UXRCE_TOPIC_NAME_MAX_LENGTH];
+   static char type_name[RMW_UXRCE_TYPE_NAME_MAX_LENGTH];
+diff --git a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_node.c b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_node.c
+index 448ebdc..fd817e6 100644
+--- a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_node.c
++++ b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_node.c
+@@ -87,6 +87,30 @@ rmw_node_t * create_node(
+     custom_node->participant_id,
+     (uint16_t)domain_id,
+     rmw_uxrce_entity_naming_buffer, UXR_REPLACE | UXR_REUSE);
++#elif defined(RMW_UXRCE_USE_XML)
++  static char xrce_node_name[RMW_UXRCE_NODE_NAME_MAX_LENGTH];
++
++  if (strcmp(namespace_, "/") == 0) {
++    snprintf(xrce_node_name, RMW_UXRCE_NODE_NAME_MAX_LENGTH, "%s", name);
++  } else {
++    snprintf(xrce_node_name, RMW_UXRCE_NODE_NAME_MAX_LENGTH, "%s/%s", namespace_, name);
++  }
++
++  if (!build_participant_xml(
++      domain_id, xrce_node_name,
++      rmw_uxrce_entity_naming_buffer,
++      sizeof(rmw_uxrce_entity_naming_buffer)))
++  {
++    RMW_UROS_TRACE_MESSAGE("failed to generate xml request for node creation")
++    return NULL;
++  }
++  participant_req = uxr_buffer_create_participant_xml(
++    &custom_node->context->session,
++    *custom_node->context->creation_stream,
++    custom_node->participant_id,
++    (uint16_t)domain_id,
++    rmw_uxrce_entity_naming_buffer,
++    UXR_REPLACE | UXR_REUSE);
+ #else
+   static char xrce_node_name[RMW_UXRCE_NODE_NAME_MAX_LENGTH];
+ 
+diff --git a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_publisher.c b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_publisher.c
+index e47cbcd..aff487a 100644
+--- a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_publisher.c
++++ b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_publisher.c
+@@ -159,6 +159,12 @@ rmw_create_publisher(
+       *custom_node->context->creation_stream,
+       custom_publisher->publisher_id,
+       custom_node->participant_id, "", UXR_REPLACE | UXR_REUSE);
++  #elif defined(RMW_UXRCE_USE_XML)
++    publisher_req = uxr_buffer_create_publisher_xml(
++      &custom_publisher->owner_node->context->session,
++      *custom_node->context->creation_stream,
++      custom_publisher->publisher_id,
++      custom_node->participant_id, "", UXR_REPLACE | UXR_REUSE);
+   #else
+     publisher_req = uxr_buffer_create_publisher_bin(
+       &custom_publisher->owner_node->context->session,
+@@ -195,6 +201,21 @@ rmw_create_publisher(
+       *custom_node->context->creation_stream,
+       custom_publisher->datawriter_id,
+       custom_publisher->publisher_id, rmw_uxrce_entity_naming_buffer, UXR_REPLACE | UXR_REUSE);
++  #elif defined(RMW_UXRCE_USE_XML)
++    if (!build_datawriter_xml(
++        topic_name, custom_publisher->type_support_callbacks, qos_policies,
++        rmw_uxrce_entity_naming_buffer,
++        sizeof(rmw_uxrce_entity_naming_buffer)))
++    {
++      RMW_UROS_TRACE_MESSAGE("failed to generate xml request for datawriter creation")
++      goto fail;
++    }
++
++    datawriter_req = uxr_buffer_create_datawriter_xml(
++      &custom_publisher->owner_node->context->session,
++      *custom_node->context->creation_stream,
++      custom_publisher->datawriter_id,
++      custom_publisher->publisher_id, rmw_uxrce_entity_naming_buffer, UXR_REPLACE | UXR_REUSE);
+   #else
+     datawriter_req = uxr_buffer_create_datawriter_bin(
+       &custom_publisher->owner_node->context->session,
+diff --git a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_subscription.c b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_subscription.c
+index b25b5f0..d6dbed8 100644
+--- a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_subscription.c
++++ b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_subscription.c
+@@ -147,6 +147,11 @@ rmw_create_subscription(
+       &custom_node->context->session,
+       *custom_node->context->creation_stream, custom_subscription->subscriber_id,
+       custom_node->participant_id, "", UXR_REPLACE | UXR_REUSE);
++#elif defined(RMW_UXRCE_USE_XML)
++    subscriber_req = uxr_buffer_create_subscriber_xml(
++      &custom_node->context->session,
++      *custom_node->context->creation_stream, custom_subscription->subscriber_id,
++      custom_node->participant_id, "", UXR_REPLACE | UXR_REUSE);
+ #else
+     subscriber_req = uxr_buffer_create_subscriber_bin(
+       &custom_node->context->session,
+@@ -182,6 +187,20 @@ rmw_create_subscription(
+       &custom_node->context->session,
+       *custom_node->context->creation_stream, custom_subscription->datareader_id,
+       custom_subscription->subscriber_id, rmw_uxrce_entity_naming_buffer, UXR_REPLACE | UXR_REUSE);
++#elif defined(RMW_UXRCE_USE_XML)
++    if (!build_datareader_xml(
++        topic_name, custom_subscription->type_support_callbacks, qos_policies,
++        rmw_uxrce_entity_naming_buffer,
++        sizeof(rmw_uxrce_entity_naming_buffer)))
++    {
++      RMW_UROS_TRACE_MESSAGE("failed to generate xml request for datareader creation")
++      goto fail;
++    }
++
++    datareader_req = uxr_buffer_create_datareader_xml(
++      &custom_node->context->session,
++      *custom_node->context->creation_stream, custom_subscription->datareader_id,
++      custom_subscription->subscriber_id, rmw_uxrce_entity_naming_buffer, UXR_REPLACE | UXR_REUSE);
+ #else
+     datareader_req = uxr_buffer_create_datareader_bin(
+       &custom_node->context->session,
+diff --git a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/utils.c b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/utils.c
+index 1025fb6..0fba32f 100644
+--- a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/utils.c
++++ b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/utils.c
+@@ -405,14 +405,21 @@ int build_xml(
+       }
+     }
+ 
++    // Explicit QoS: reliability + durability + history kind/depth are always
++    // spelled out in the XML so nothing depends on Fast-DDS defaults.
+     ret = snprintf(
+       xml,
+       buffer_size,
+       format,
+       (qos_policies->reliability == RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT) ?
+       "BEST_EFFORT" : "RELIABLE",
++      (qos_policies->durability == RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL) ?
++      "TRANSIENT_LOCAL" : "VOLATILE",
+       full_topic_name,
+-      type_name_buffer);
++      type_name_buffer,
++      (qos_policies->history == RMW_QOS_POLICY_HISTORY_KEEP_ALL) ?
++      "KEEP_ALL" : "KEEP_LAST",
++      (qos_policies->depth > 0) ? (int)qos_policies->depth : 1);
+ 
+     if ((ret < 0) && (ret >= (int)buffer_size)) {
+       ret = 0;
+@@ -437,13 +444,17 @@ int build_datawriter_xml(
+     "<reliability>"
+     "<kind>%s</kind>"
+     "</reliability>"
++    "<durability>"
++    "<kind>%s</kind>"
++    "</durability>"
+     "</qos>"
+     "<topic>"
+     "<kind>NO_KEY</kind>"
+     "<name>%s</name>"
+     "<dataType>%s</dataType>"
+     "<historyQos>"
+-    "<kind>KEEP_ALL</kind>"
++    "<kind>%s</kind>"
++    "<depth>%d</depth>"
+     "</historyQos>"
+     "</topic>"
+     "</data_writer>"
+@@ -467,13 +478,17 @@ int build_datareader_xml(
+     "<reliability>"
+     "<kind>%s</kind>"
+     "</reliability>"
++    "<durability>"
++    "<kind>%s</kind>"
++    "</durability>"
+     "</qos>"
+     "<topic>"
+     "<kind>NO_KEY</kind>"
+     "<name>%s</name>"
+     "<dataType>%s</dataType>"
+     "<historyQos>"
+-    "<kind>KEEP_ALL</kind>"
++    "<kind>%s</kind>"
++    "<depth>%d</depth>"
+     "</historyQos>"
+     "</topic>"
+     "</data_reader>"
