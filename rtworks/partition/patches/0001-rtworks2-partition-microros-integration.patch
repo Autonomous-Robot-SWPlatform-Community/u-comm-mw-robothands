@@ -1,0 +1,122 @@
+diff --git a/.gitignore b/.gitignore
+index 505be4d42..5290b95da 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -235,3 +235,4 @@ Temporary Items
+ cmake-build-*
+ /.cache
+ /.clangd
++lib/microros/
+diff --git a/config/pre_include.cmake b/config/pre_include.cmake
+index 421df3e7f..f02816865 100644
+--- a/config/pre_include.cmake
++++ b/config/pre_include.cmake
+@@ -4,6 +4,9 @@
+ #
+ # include_directories(src/example_pre) # example to add the include search path.
+ 
++#### micro-ROS client (libmicroros.a는 lib/microros/에 export됨 — microros_client/export.sh)
++include_directories(lib/microros/include)
++
+ #### CMAKE_C_FLAGS
+ # Note: CMAKE_C_FLAGS is copied into CMAKE_CXX_FLAGS during the build process (after pre_include, before post_include)
+ # set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Dexample_pre") # example to add the flag.
+diff --git a/src/main.c b/src/main.c
+index 083f0e733..77bac8cb9 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -1,17 +1,88 @@
+ #include <inttypes.h>
++#include <stdbool.h>
+ #include <stdio.h>
++#include <string.h>
+ 
++#include <arinc653/multicore.h>
++#include <arinc653/partition.h>
++#include <arinc653/process.h>
++#include <arinc653/types.h>
+ #include <lib/timestamp.h>
++#include <net.h>
+ #include <syscall.h>
+ 
++#include "microros/microros_app.h"
++
++#define PROC_STACK_SIZE (64 * 1024)
++#define APP_CORE_ID     0
++
++static ethernet_config_t eth_config = {
++    .eth_interface = 0,
++    .ip_addr = "192.0.2.50",
++    .netmask = "255.255.255.0",
++    .gateway = "192.0.2.1",
++    .mac_addr = NULL,
++};
++
++static bool spawn_process(const char *name, void (*entry)(void), int core_id) {
++  PROCESS_ATTRIBUTE_TYPE attr;
++  memset(&attr, 0, sizeof(attr));
++  attr.PERIOD = INFINITE_TIME_VALUE;
++  attr.TIME_CAPACITY = INFINITE_TIME_VALUE;
++  attr.ENTRY_POINT = (SYSTEM_ADDRESS_TYPE)entry;
++  attr.STACK_SIZE = PROC_STACK_SIZE;
++  attr.BASE_PRIORITY = 100;
++  attr.DEADLINE = SOFT;
++  strncpy(attr.NAME, name, sizeof(attr.NAME) - 1);
++
++  PROCESS_ID_TYPE pid = 0;
++  RETURN_CODE_TYPE ret = NO_ERROR;
++  CREATE_PROCESS(&attr, &pid, &ret);
++  if (ret != NO_ERROR) {
++    printf("[main] CREATE_PROCESS('%s') failed: %u\n", name, (unsigned)ret);
++    return false;
++  }
++
++  SET_PROCESS_CORE_AFFINITY(pid, core_id, &ret);
++  if (ret != NO_ERROR) {
++    printf("[main] SET_PROCESS_CORE_AFFINITY('%s', core %d) failed: %u\n",
++           name, core_id, (unsigned)ret);
++    return false;
++  }
++
++  START(pid, &ret);
++  if (ret != NO_ERROR) {
++    printf("[main] START('%s') failed: %u\n", name, (unsigned)ret);
++    return false;
++  }
++
++  printf("[main] Process '%s' started on core %d (pid=%" PRId32 ")\n",
++         name, core_id, (int32_t)pid);
++  return true;
++}
++
+ int main(void) {
+-  // Hello World example to show the system is operating normally.
+-  // Get current time and partition id to show how the schedule setting works.
+-  int pid = get_partition_id();
+-  int tid = thread_get_current_id();
++  int64_t us = get_clock_us();
++  printf("[%" PRId64 ".%06" PRId64 "s] micro-ROS publisher partition starting\n",
++         us / US_PER_SEC, us % US_PER_SEC);
++
++  int32_t nret = net_init(&eth_config);
++  if (nret < 0) {
++    printf("[main] net_init failed: %" PRId32 "\n", -nret);
++    return -1;
++  }
++  printf("[main] Network up: %s\n", eth_config.ip_addr);
++
++  if (!spawn_process("uros_proc", microros_app_process, APP_CORE_ID)) {
++    return -1;
++  }
+ 
+-  int64_t micro_sec = get_clock_us();
+-  (void)printf("[%" PRId64 ".%06" PRId64 "s] Hello World! from partition %d (core%d tid:%d)\n", micro_sec / US_PER_SEC, micro_sec % US_PER_SEC, pid, get_core_id(), tid);
++  RETURN_CODE_TYPE ret = NO_ERROR;
++  SET_PARTITION_MODE(NORMAL, &ret);
++  if (ret != NO_ERROR) {
++    printf("[main] SET_PARTITION_MODE(NORMAL) failed: %u\n", (unsigned)ret);
++    return -1;
++  }
+ 
+   return 0;
+ }
