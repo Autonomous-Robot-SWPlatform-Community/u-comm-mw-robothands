@@ -1,0 +1,104 @@
+# mcu_ws — micro-ROS client 소스 (arm-none-eabi 크로스컴파일 대상)
+# 출처: 구 micro_ros_build/UPSTREAM_REVISIONS.txt (Humble, SHA 핀)
+# 일부 리포는 import 후 COLCON_IGNORE 처리됨 (entrypoint.sh 참조)
+repositories:
+  eProsima/Micro-CDR:
+    type: git
+    url: https://github.com/eProsima/Micro-CDR.git
+    version: ed4fd513a24a53b93d548d342cb7aa0a18716f04
+  eProsima/Micro-XRCE-DDS-Client:
+    type: git
+    url: https://github.com/eProsima/Micro-XRCE-DDS-Client.git
+    version: 83f129a80770a09aac9e823896ecbf6a0eddf0fc
+  ros2/common_interfaces:
+    type: git
+    url: https://github.com/ros2/common_interfaces.git
+    version: c3072dba174f18d41b64fcbbb20bed47a86e9898
+  ros2/example_interfaces:
+    type: git
+    url: https://github.com/ros2/example_interfaces.git
+    version: f8deb566a1facf91bd38b9f00c4cf684c5007d85
+  ros2/libyaml_vendor:
+    type: git
+    url: https://github.com/ros2/libyaml_vendor.git
+    version: 239f695ceaa0820255f3d0fe02ec8c2bd41b8e78
+  ros2/rcl:
+    type: git
+    url: https://github.com/ros2/rcl.git
+    version: 89071f1fbef04058ca2389e334bf33c4df05cfaf
+  ros2/rcl_interfaces:
+    type: git
+    url: https://github.com/ros2/rcl_interfaces.git
+    version: 5afc90af2e217f83813935130bdfe74f46aa96bb
+  ros2/rcl_logging:
+    type: git
+    url: https://github.com/ros2/rcl_logging.git
+    version: 5bab8cf7a19c466de77aee35fa55778298563c57
+  ros2/rcpputils:
+    type: git
+    url: https://github.com/ros2/rcpputils.git
+    version: 2f222639d35e2b8ecd34691abfe0f3ad91e81395
+  ros2/rmw:
+    type: git
+    url: https://github.com/ros2/rmw.git
+    version: b237f85327afcc3c608de546510e70a81f4bf4ab
+  ros2/rmw_implementation:
+    type: git
+    url: https://github.com/ros2/rmw_implementation.git
+    version: edc29883e9644f62aa95686ebdf9e8f2c150a7c1
+  ros2/rosidl:
+    type: git
+    url: https://github.com/ros2/rosidl.git
+    version: 8cdfe315157f8bffa9b73b6750c52f44325a7847
+  ros2/rosidl_dds:
+    type: git
+    url: https://github.com/ros2/rosidl_dds.git
+    version: ab8497770c652edb40d6b1591118198cbcf14237
+  ros2/rosidl_defaults:
+    type: git
+    url: https://github.com/ros2/rosidl_defaults.git
+    version: 8266f1c0f062d405595570209cfb0ed3f71684ae
+  ros2/test_interface_files:
+    type: git
+    url: https://github.com/ros2/test_interface_files.git
+    version: a0c8f5e338490ddf8b98238dce35c06810115e8b
+  ros2/unique_identifier_msgs:
+    type: git
+    url: https://github.com/ros2/unique_identifier_msgs.git
+    version: 27767cefcf8a80da44641dc208c57722c28aa11c
+  uros/micro_ros_msgs:
+    type: git
+    url: https://github.com/micro-ROS/micro_ros_msgs.git
+    version: 100bf269e78da3fe0a58f6531ebe47d6991bd9ab
+  uros/micro_ros_utilities:
+    type: git
+    url: https://github.com/micro-ROS/micro_ros_utilities.git
+    version: 4827e1b83239c7c0a3ee569ad3a2bc24b06920b1
+  uros/rcl:
+    type: git
+    url: https://github.com/micro-ROS/rcl.git
+    version: 3cb648546d77f5c2532a1c2886ad7b98711275e4
+  uros/rclc:
+    type: git
+    url: https://github.com/ros2/rclc.git
+    version: 10eadcc6444a3af3b21e7fb80a626f8c391450e0
+  uros/rcutils:
+    type: git
+    url: https://github.com/micro-ROS/rcutils.git
+    version: a7582300764afd3fedf16e04f18b9d5965620b6e
+  uros/rmw_microxrcedds:
+    type: git
+    url: https://github.com/micro-ROS/rmw-microxrcedds.git
+    version: d8b8fbabded1200e3f4e328d2538e40224d48ea5
+  uros/rosidl_typesupport:
+    type: git
+    url: https://github.com/micro-ROS/rosidl_typesupport.git
+    version: 520d9243f17e0cfe53c658b8051ebe2f89ad7c68
+  uros/rosidl_typesupport_microxrcedds:
+    type: git
+    url: https://github.com/micro-ROS/rosidl_typesupport_microxrcedds.git
+    version: 68b96291bca436243c9f3f9b054e5e117e58f8f7
+  uros/tracetools:
+    type: git
+    url: https://gitlab.com/micro-ROS/ros_tracing/ros2_tracing.git
+    version: 548634dd2837d65c043436c8186614e924be5c6c

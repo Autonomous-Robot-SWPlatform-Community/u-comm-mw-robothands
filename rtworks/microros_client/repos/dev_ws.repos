@@ -1,0 +1,31 @@
+# dev_ws — ament 빌드 툴링 (호스트 아키텍처로 빌드, 크로스 아님)
+# 출처: 구 micro_ros_build/UPSTREAM_REVISIONS.txt (Humble, SHA 핀)
+repositories:
+  ament/ament_cmake:
+    type: git
+    url: https://github.com/ament/ament_cmake.git
+    version: 8289d61973f27e66930e0b656e67e12fa1d394cb
+  ament/ament_index:
+    type: git
+    url: https://github.com/ament/ament_index.git
+    version: ae673e815cae9413cfbf4cab6e91a9c1c73c84ef
+  ament/ament_lint:
+    type: git
+    url: https://github.com/ament/ament_lint.git
+    version: a8b535a6d073233fc95b87c3ac4bcb1913a3b046
+  ament/ament_package:
+    type: git
+    url: https://github.com/ament/ament_package.git
+    version: 3c8a92b4dda05be83f6e8e879c70f219180e1384
+  ament/googletest:
+    type: git
+    url: https://github.com/ament/googletest.git
+    version: 083afd688a0d14239a831e1734e66a15664389c1
+  ament/uncrustify_vendor:
+    type: git
+    url: https://github.com/ament/uncrustify_vendor.git
+    version: ec8f8b4d03483671e8ea2b3039f1015f92b0ef89
+  ros2/ament_cmake_ros:
+    type: git
+    url: https://github.com/ros2/ament_cmake_ros.git
+    version: 60572fa1bec50b9e6fbe64e1b23640d21c15e9d0
