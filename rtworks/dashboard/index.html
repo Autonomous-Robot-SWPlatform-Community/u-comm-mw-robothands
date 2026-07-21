@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>robothands — micro-ROS 상태</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --surface: #ffffff; --ink: #1c1c1a; --ink-2: #55554f;
+    --ink-3: #8a8a82; --line: #e3e3de;
+    --good: #0ca30c; --warning: #fab219; --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111110; --surface: #1a1a19; --ink: #ececea; --ink-2: #b0b0a8;
+      --ink-3: #7a7a72; --line: #2c2c2a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, sans-serif; padding: 24px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  .meta { color: var(--ink-3); font-size: 13px; }
+  .spacer { flex: 1; }
+  .grid {
+    display: grid; gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  }
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px 18px; min-width: 0;
+  }
+  .card h2 {
+    font-size: 14px; margin: 0 0 2px; font-weight: 650;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .card .sub { color: var(--ink-3); font-size: 12.5px; margin-bottom: 10px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .st { font-size: 12.5px; font-weight: 600; margin-left: auto; }
+  .ok    .dot { background: var(--good); }     .ok    .st { color: var(--good); }
+  .warn  .dot { background: var(--warning); }  .warn  .st { color: var(--ink-2); }
+  .bad   .dot { background: var(--critical); } .bad   .st { color: var(--critical); }
+  .kv { display: flex; gap: 8px; font-size: 13px; margin: 3px 0; }
+  .kv b { color: var(--ink-2); font-weight: 500; min-width: 84px; flex: none; }
+  .kv span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  pre {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; font: 11.5px/1.55 ui-monospace, monospace;
+    color: var(--ink-2); overflow-x: auto; margin: 10px 0 0; min-height: 90px;
+  }
+  button {
+    background: var(--critical); color: #fff; border: 0; border-radius: 8px;
+    padding: 9px 18px; font: 600 14px system-ui; cursor: pointer;
+  }
+  button:disabled { opacity: .45; cursor: default; }
+  button.ghost {
+    background: transparent; color: var(--ink-2);
+    border: 1px solid var(--line);
+  }
+  .banner {
+    background: var(--surface); border: 1px solid var(--warning);
+    border-radius: 8px; padding: 8px 14px; font-size: 13.5px;
+    display: none; margin-bottom: 16px;
+  }
+  .banner.show { display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>robothands — micro-ROS 상태</h1>
+    <span class="meta" id="updated">—</span>
+    <span class="spacer"></span>
+    <button class="ghost" onclick="refresh(true)">새로고침</button>
+    <button id="rebootBtn" onclick="reboot()">⟳ stm32 보드 리부트</button>
+  </header>
+
+  <div class="banner" id="banner"></div>
+
+  <div class="grid">
+    <div class="card" id="card-stm32">
+      <h2><span class="dot"></span>micro-ROS Client ①
+        <span class="st">—</span></h2>
+      <div class="sub">STM32MP157D-EV1 · RTWORKS2 · 192.0.2.50 · publisher</div>
+      <div class="kv"><b>전원(sonoff)</b><span id="stm32-power">—</span></div>
+      <div class="kv"><b>마지막 publish</b><span id="stm32-pub">—</span></div>
+      <pre id="stm32-log">UART 로그 로딩...</pre>
+    </div>
+
+    <div class="card" id="card-agent">
+      <h2><span class="dot"></span>micro-ROS Agent
+        <span class="st">—</span></h2>
+      <div class="sub">SRDK-II · docker microros-agent-pure · UDP 8888</div>
+      <div class="kv"><b>컨테이너</b><span id="agent-container">—</span></div>
+      <div class="kv"><b>UDP 8888</b><span id="agent-port">—</span></div>
+      <pre id="agent-log">agent 로그 로딩...</pre>
+    </div>
+
+    <div class="card" id="card-sub">
+      <h2><span class="dot"></span>micro-ROS Client ②
+        <span class="st">—</span></h2>
+      <div class="sub">SRDK-II · docker microros-sub · /rtworks_ping subscriber</div>
+      <div class="kv"><b>컨테이너</b><span id="sub-container">—</span></div>
+      <div class="kv"><b>마지막 수신</b><span id="sub-recv">—</span></div>
+      <pre id="sub-log">subscriber 로그 로딩...</pre>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function setState(cardId, cls, label) {
+  const card = $(cardId);
+  card.classList.remove('ok', 'warn', 'bad');
+  card.classList.add(cls);
+  card.querySelector('.st').textContent = label;
+}
+
+async function refresh(force) {
+  try {
+    const r = await fetch('/api/status');
+    const d = await r.json();
+    $('updated').textContent = '갱신 ' + d.time;
+
+    // 리부트 배너
+    const rb = d.reboot || {};
+    $('banner').classList.toggle('show', !!rb.active);
+    if (rb.active) $('banner').textContent = '⟳ ' + (rb.msg || '리부트 진행 중...');
+    $('rebootBtn').disabled = !!rb.active;
+
+    // stm32 client
+    $('stm32-power').textContent = d.power || '—';
+    $('stm32-pub').textContent = d.stm32_last_pub || '(없음)';
+    $('stm32-log').textContent = (d.uart || []).join('\n') || '(UART 출력 없음)';
+    const pubOk = /pub #|publishing/.test(d.stm32_last_pub || '');
+    if (d.power !== 'ON') setState('card-stm32', 'bad', '전원 꺼짐');
+    else if (rb.active)   setState('card-stm32', 'warn', '리부트 중');
+    else if (pubOk)       setState('card-stm32', 'ok', 'publish 중');
+    else                  setState('card-stm32', 'warn', '확인 필요');
+
+    // agent
+    const ag = d.agent || {};
+    $('agent-container').textContent = ag.container || d.board_error || '—';
+    $('agent-port').textContent = ag.listening ? '리슨 중' : '리슨 안 함';
+    $('agent-log').textContent = (ag.log || []).join('\n') || '(로그 없음)';
+    if (d.board_error)                 setState('card-agent', 'bad', '접속 불가');
+    else if (/^Up/.test(ag.container || '') && ag.listening)
+                                       setState('card-agent', 'ok', '정상');
+    else                               setState('card-agent', 'bad', '중지됨');
+
+    // subscriber
+    const sb = d.sub || {};
+    $('sub-container').textContent = sb.container || d.board_error || '—';
+    const recv = (sb.log || []).filter(l => l.includes('recv'));
+    $('sub-recv').textContent = recv.length ? recv[recv.length - 1] : '(없음)';
+    $('sub-log').textContent = (sb.log || []).join('\n') || '(로그 없음)';
+    if (d.board_error)                 setState('card-sub', 'bad', '접속 불가');
+    else if (/^Up/.test(sb.container || '') && recv.length)
+                                       setState('card-sub', 'ok', '수신 중');
+    else if (/^Up/.test(sb.container || ''))
+                                       setState('card-sub', 'warn', '수신 없음');
+    else                               setState('card-sub', 'bad', '중지됨');
+  } catch (e) {
+    $('updated').textContent = '서버 응답 없음';
+  }
+}
+
+async function reboot() {
+  if (!confirm('stm32 보드 전원을 껐다 켭니다 (sonoff cycle 5초).\n진행할까요?')) return;
+  $('rebootBtn').disabled = true;
+  await fetch('/api/reboot', { method: 'POST' });
+  refresh(true);
+}
+
+refresh(true);
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
