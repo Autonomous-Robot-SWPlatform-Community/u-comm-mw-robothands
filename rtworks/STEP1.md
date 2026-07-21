@@ -160,10 +160,35 @@ bash srdk2_client/deploy.sh {build|push|run-sub|logs}    # client(subscriber)
 - **tmux clear는 스크롤백만 지움** — 리부트 직후 UART 캡처에 이전 부팅 잔상이 섞일 수 있음.
 - **arm64 docker 빌드는 qemu라 느림**(최초 20분+) — 앱 수정은 캐시로 1~3분.
 
-## 8. 남은 항목 (STEP 2 후보)
+## 8. 지연시간 측정 (STEP 1 추가분)
+
+클럭이 다른 두 보드라 단방향 직접 측정은 불가 → **ping-pong RTT를 stm32 시계 하나로 측정,
+단방향 = RTT/2** (표준 관례):
+
+```
+stm32 ── t1 담아 /rtworks_ping ──▶ agent ──▶ SRDK-II echo (즉시 반사)
+stm32 ◀── /rtworks_pong ◀── agent ◀──┘        RTT = now − t1
+```
+
+- stm32에 **구독 방향 추가** (executor + timer + subscription) — 이 과정에서 함정 2개 해결:
+  - transport read `timeout=0` → `SO_RCVTIMEO(0)`은 무한 대기라 executor 영구 블록
+    → **MSG_DONTWAIT 폴링**으로 수정
+  - **고정 client key는 재부팅 시 agent의 이전 엔티티(타입/QoS)와 충돌** → 부팅마다 변화하는 key
+- UART `[RTT]` 라인으로 실시간 통계 (대시보드에서도 보임):
+
+**실측 결과 (BEST_EFFORT/KEEP_LAST(1), 10Hz, XML 모드):**
+
+| 항목 | 값 |
+|---|---|
+| RTT 평균 | **494 µs** |
+| RTT 최소/최대 | 406 µs / 1.15 ms(첫 샘플, cold path) |
+| **단방향 (RTT/2)** | **~247 µs** |
+| 손실 | 0 / 350 |
+
+## 9. 남은 항목 (STEP 2 후보)
 
 - [ ] SRDK-II의 **구 docker 이미지/컨테이너 정리** (microros-agent:* 7개 등 — 사용자 확인 대기)
-- [ ] stm32 client의 **subscribe** 방향 추가 (현재 publisher만) → 양방향/RTT 측정 기반
+- [ ] 지연 측정 확장: RELIABLE 비교, 고주기(100Hz~), 백분위(p99), 장시간 안정성
 - [ ] 파티션 브랜치 사내 git push 여부 결정
 - [ ] 대시보드 systemd 서비스 등록 (현재 수동 실행)
 - [ ] QoS 확장 (deadline/lifespan 등 — utils.c 포맷 문자열에 태그 추가 방식)
