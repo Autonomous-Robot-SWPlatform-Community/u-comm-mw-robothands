@@ -6,6 +6,8 @@
   GET  /api/status  전체 상태 JSON (3초 캐시)
   POST /api/reboot  sonoff 파워 사이클 (백그라운드)
 """
+import base64
+import hashlib
 import json
 import re
 import subprocess
@@ -114,7 +116,34 @@ def do_reboot():
     _reboot.update(active=False, msg="")
 
 
+def get_status_cached():
+    with _cache_lock:
+        if time.time() - _cache["ts"] > 3 or _cache["data"] is None:
+            _cache["data"] = collect_status()
+            _cache["ts"] = time.time()
+        data = dict(_cache["data"])
+    data["reboot"] = dict(_reboot)
+    return data
+
+
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+def ws_frame(payload: bytes) -> bytes:
+    """서버→클라이언트 텍스트 프레임 (FIN=1, opcode=1, 마스킹 없음)."""
+    n = len(payload)
+    if n < 126:
+        head = bytes([0x81, n])
+    elif n < 65536:
+        head = bytes([0x81, 126]) + n.to_bytes(2, "big")
+    else:
+        head = bytes([0x81, 127]) + n.to_bytes(8, "big")
+    return head + payload
+
+
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # 브라우저 WebSocket 업그레이드에 필수
+
     def log_message(self, *args):
         pass
 
@@ -132,15 +161,34 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, (HERE / "index.html").read_bytes(),
                        "text/html; charset=utf-8")
         elif self.path == "/api/status":
-            with _cache_lock:
-                if time.time() - _cache["ts"] > 3 or _cache["data"] is None:
-                    _cache["data"] = collect_status()
-                    _cache["ts"] = time.time()
-                data = _cache["data"]
-            data["reboot"] = dict(_reboot)
-            self._send(200, json.dumps(data, ensure_ascii=False))
+            self._send(200, json.dumps(get_status_cached(), ensure_ascii=False))
+        elif self.path == "/ws":
+            self._websocket()
         else:
             self._send(404, '{"error":"not found"}')
+
+    def _websocket(self):
+        key = self.headers.get("Sec-WebSocket-Key")
+        if not key:
+            self._send(400, '{"error":"not a websocket request"}')
+            return
+        accept = base64.b64encode(
+            hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
+        self.send_response(101, "Switching Protocols")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", accept)
+        self.end_headers()
+        self.close_connection = True
+        try:
+            while True:
+                payload = json.dumps(
+                    get_status_cached(), ensure_ascii=False).encode()
+                self.connection.sendall(ws_frame(payload))
+                # 리부트 진행 중엔 빠르게 푸시
+                time.sleep(1.5 if _reboot["active"] else 3)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
 
     def do_POST(self):
         if self.path == "/api/reboot":
