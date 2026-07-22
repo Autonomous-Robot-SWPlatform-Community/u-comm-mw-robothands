@@ -71,6 +71,26 @@ discovery announcement 주기(~72ms)라서, AUTOREAD가 없애는 READ_DATA 왕�
 
 **양성 증명:** AUTOREAD 30/30 수신 자체가 auto-push의 증거 (client는 READ_DATA를 보낸 적 없음).
 
+## 3-1. 최종 검증 지표 — FULL-RTT A/B (콜드스타트 왕복, 각 300회)
+
+측정 창: 세션 수립 → participant → ping pub + pong sub 생성 → /rtworks_ping(10ms 주기
+재송신) → SRDK-II echo 반사 → 첫 /rtworks_pong 수신. 변형은 pong 구독 QoS만
+(A=BEST_EFFORT/READ_DATA, R=AUTOREAD_EFFORT). STEP3의 discovery 패치 적용 상태.
+
+| total (콜드스타트→첫 pong) | RTTA (일반) | **RTTR (AUTOREAD)** |
+|---|---|---|
+| p50 | 19,666 µs | **19,345 µs (-321)** |
+| p90 | 20,518 µs | **20,000 µs (-518)** |
+| p99 | 20,910 µs | **20,497 µs (-413)** |
+| max | 22,094 µs | **20,630 µs (-1,464)** |
+| first_pong p50 / max | 11,307 / 11,608 µs | **11,001 / 11,176 µs** |
+| wire-rtt(성공 ping 순수 왕복) p50 | 594 µs | 594 µs (동일 — 정상상태 경로 무변) |
+
+→ n=300/300 양쪽 전수 성공, 아웃라이어 0. **READ_DATA 제거분(~0.3ms)이 p50부터 max까지
+일관되게 나타나고**, 정상상태 왕복(wire-rtt)은 동일 — 이론과 정확히 일치.
+과거 "R의 max가 더 컸다"는 관측은 위상 충돌 아웃라이어 1개가 R 구간에 우연히 떨어진
+표본 효과였음이 확정됨 (분포는 p99까지 동일했음).
+
 ## 4. 제약/주의
 
 - **xml 모드 전용.** bin/refs에서는 일반 BEST_EFFORT + READ_DATA로 자동 폴백 (동작은 하나 auto-push 아님).
