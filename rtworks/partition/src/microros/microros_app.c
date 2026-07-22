@@ -33,7 +33,7 @@
 #define SUB_TOPIC       "ftl_a"
 #define PUB_TOPIC       "ftl_b"
 #define PUB_PERIOD_MS   10
-#define FTL_ITERS       30
+#define FTL_ITERS       300
 #define FTL_TIMEOUT_NS  (10LL * 1000 * 1000 * 1000)
 #define FTL_GAP_NS      (500LL * 1000 * 1000)
 
