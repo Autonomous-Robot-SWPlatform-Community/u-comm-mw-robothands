@@ -11,7 +11,7 @@
 set -euo pipefail
 
 BOARD="${BOARD:-root@192.0.2.100}"
-IMAGE="${IMAGE:-microros-agent:pure}"
+IMAGE="${IMAGE:-microros-agent:autoread}"
 PORT="${PORT:-8888}"
 NAME="${NAME:-microros-agent}"
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,0 +1,72 @@
+# STEP 2 — AUTOREAD_EFFORT QoS: agent 자동 push로 구독 반응성 개선
+
+> 2026-07-22. 표준 XRCE 구독은 client가 `READ_DATA` 요청을 보내야 agent가 데이터를 전달한다
+> (핸드셰이크 왕복 1회 + agent 쪽 read 기동 대기). **AUTOREAD_EFFORT**는 agent가 datareader
+> 생성 즉시 스스로 push를 시작하게 하는 새로운 reliability kind로, 실시간성(반응성)을 높인다.
+
+## 1. 사용법 — QoS 값 하나
+
+```c
+#include <rmw_microros/rmw_microros.h>   // RMW_UXRCE_QOS_RELIABILITY_AUTOREAD_EFFORT
+
+rmw_qos_profile_t qos = rmw_qos_profile_default;
+qos.reliability = RMW_UXRCE_QOS_RELIABILITY_AUTOREAD_EFFORT;  // ← 이 구독만 auto-push
+rclc_subscription_init(&sub, &node, TS, "hand_state", &qos);
+```
+
+- **토픽(구독)마다 개별 지정** — 기존 QoS 프로파일 방식 그대로
+- 와이어 DDS QoS는 BEST_EFFORT (재전송 지연 없음)
+- 이 값 하나에서 ① datareader XML의 `<auto_read>` 태그 생성과 ② READ_DATA 생략이
+  **모두 파생** — 구 구현(트리거 2곳 수동 동기화)의 결함 제거
+
+## 2. 구현 구조 (패치 4개, 전부 파일로 가시화)
+
+```
+[client]  microros_client/patches/
+  0001-...xml-creation-mode.patch      (STEP1) XML 모드 + QoS 명시
+  0002-rmw-autoread-effort.patch       (STEP2) AUTOREAD_EFFORT kind 추가:
+        rmw_microros/qos.h(공개 상수) · datareader XML에 <auto_read> 태그 ·
+        READ_DATA 생략 · bin 모드 폴백(일반 BEST_EFFORT로 강등)
+
+[agent]   agent/patches/               (agent도 이제 패치 시리즈 관리)
+  0001-fastdds-autoread-qos.patch      Fast-DDS v2.12.2에 <auto_read> reader QoS
+                                       정의+XML 파서 (구 프로젝트 패치 재사용)
+  0002-agent-autoread.patch            datareader 생성 시 플래그 캡처(ref+xml 경로)
+                                       → 생성 직후 agent가 무제한 read 자동 기동
+```
+
+- agent 이미지: `microros-agent:autoread` (기본값으로 승격, `deploy.sh`).
+  일반 구독은 완전히 동일하게 동작하므로 상위호환.
+- 데이터 전달 기계는 일반 READ_DATA와 100% 동일 — 바뀐 것은 "누가 read를 트리거하나"뿐.
+
+## 3. 검증 결과
+
+**A/B (같은 부팅에서 BEST_EFFORT 30회 → AUTOREAD 30회, 구독생성→첫콜백):**
+
+| run | A: BEST_EFFORT p50/p90/max | B: AUTOREAD p50/p90/max |
+|---|---|---|
+| 1 | 2359 / 2391 / **7850** µs | 2067 / 2088 / **2091** µs |
+| 2 | 1327 / 2369 / **2593** µs | 1714 / 2112 / **2210** µs |
+
+- p50은 이봉분포(즉시수신 ~50µs vs discovery주기 ~2ms) 탓에 런 간 노이즈가 있으나,
+  **꼬리(p90/max)는 일관되게 AUTOREAD가 좁다** — max 7.9ms→2.1ms. 반응성·결정성 개선이 본질.
+- READ_DATA 왕복 제거분(~0.3ms)은 우리 저지연 링크에서는 작지만, 링크가 느릴수록 커진다
+  (구 프로젝트 32ms 링크에서는 36ms 개선).
+
+**음성 대조군 (무패치 pure agent):** BEST_EFFORT 30/30 정상 / AUTOREAD는 `sub_init FAILED`
+— 태그를 모르는 agent가 XML 파싱에서 즉시 거부. **조용한 무수신이 아니라 fail-fast.**
+
+**양성 증명:** AUTOREAD 30/30 수신 자체가 auto-push의 증거 (client는 READ_DATA를 보낸 적 없음).
+
+## 4. 제약/주의
+
+- **xml 모드 전용.** bin/refs에서는 일반 BEST_EFFORT + READ_DATA로 자동 폴백 (동작은 하나 auto-push 아님).
+- 와이어는 BEST_EFFORT 고정 — RELIABLE auto-push가 필요해지면 v2 (agent 스트림 선택 확장 필요).
+- 무패치 agent와 조합하면 구독 생성이 실패한다 (의도된 fail-fast). agent는 `:autoread` 태그 사용.
+- `rmw_subscription_get_actual_qos`는 reliability로 0x20을 그대로 보고 (식별에 오히려 유용).
+
+## 5. 하니스/재실행
+
+- stm32 A/B 하니스: `partition/src/microros/microros_app.c` (FTLA/FTLR 30회씩 + 통계)
+- 실행: 파티션 빌드 → sonoff cycle → UART에서 `[FTLA-STAT]`/`[FTLR-STAT]`
+- agent 전환: `docker run ... microros-agent:{pure|autoread}` 로 음성 대조군 재현 가능

@@ -155,14 +155,13 @@ function render(d) {
 
   const sb = d.sub || {};
   $('sub-container').textContent = sb.container || d.board_error || '—';
-  const recv = (sb.log || []).filter(l => l.includes('recv'));
-  $('sub-recv').textContent = recv.length ? recv[recv.length - 1] : '(없음)';
+  const act = (sb.log || []).filter(l => /recv|pub #|FTL/.test(l));
+  $('sub-recv').textContent = act.length ? act[act.length - 1] : '(없음)';
   setLog('sub-log', (sb.log || []).join('\n') || '(로그 없음)');
+  const subUp = /: Up/.test(sb.container || '') || /^Up/.test(sb.container || '');
   if (d.board_error)               setState('card-sub', 'bad', '접속 불가');
-  else if (/^Up/.test(sb.container || '') && recv.length)
-                                   setState('card-sub', 'ok', '수신 중');
-  else if (/^Up/.test(sb.container || ''))
-                                   setState('card-sub', 'warn', '수신 없음');
+  else if (subUp && act.length)    setState('card-sub', 'ok', '동작 중');
+  else if (subUp)                  setState('card-sub', 'warn', '활동 없음');
   else                             setState('card-sub', 'bad', '중지됨');
 }
 

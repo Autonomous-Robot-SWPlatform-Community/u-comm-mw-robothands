@@ -1,0 +1,122 @@
+diff --git a/include/fastdds/dds/core/policy/QosPolicies.hpp b/include/fastdds/dds/core/policy/QosPolicies.hpp
+index 3c4341f..f832b8d 100644
+--- a/include/fastdds/dds/core/policy/QosPolicies.hpp
++++ b/include/fastdds/dds/core/policy/QosPolicies.hpp
+@@ -232,6 +232,54 @@ public:
+ 
+ };
+ 
++/**
++ * Enum AutoReadQosPolicyKind, whether the micro-ROS XRCE Agent auto-starts reading a DataReader
++ * on creation (no READ_DATA submessage required from the client).
++ */
++typedef enum AutoReadQosPolicyKind : fastrtps::rtps::octet
++{
++    //! The Agent does NOT auto-read; the client must send READ_DATA (default).
++    AUTO_READ_DISABLED_QOS = 0x00,
++    //! The Agent auto-starts reading on DataReader creation.
++    AUTO_READ_ENABLED_QOS = 0x01
++} AutoReadQosPolicyKind;
++
++/**
++ * Local-only QoS policy (micro-ROS extension). The XRCE Agent reads this to decide whether to
++ * auto-start reading a DataReader on creation. It is NOT serialized over RTPS and takes no part
++ * in endpoint matching (declared at the same level as reliability in the reader QoS).
++ *
++ * @note Not part of the DDS standard.
++ */
++class AutoReadQosPolicy
++{
++public:
++
++    AutoReadQosPolicyKind kind;
++
++    RTPS_DllAPI AutoReadQosPolicy()
++        : kind(AUTO_READ_DISABLED_QOS)
++    {
++    }
++
++    virtual RTPS_DllAPI ~AutoReadQosPolicy()
++    {
++    }
++
++    bool operator ==(
++            const AutoReadQosPolicy& b) const
++    {
++        return (this->kind == b.kind);
++    }
++
++    inline void clear()
++    {
++        AutoReadQosPolicy reset = AutoReadQosPolicy();
++        std::swap(*this, reset);
++    }
++
++};
++
+ /**
+  * Enum DurabilityQosPolicyKind_t, different kinds of durability for DurabilityQosPolicy.
+  */
+diff --git a/include/fastdds/dds/subscriber/qos/ReaderQos.hpp b/include/fastdds/dds/subscriber/qos/ReaderQos.hpp
+index 84b3e81..159b5c1 100644
+--- a/include/fastdds/dds/subscriber/qos/ReaderQos.hpp
++++ b/include/fastdds/dds/subscriber/qos/ReaderQos.hpp
+@@ -126,6 +126,9 @@ public:
+     //!Information for data sharing compatibility check.
+     DataSharingQosPolicy data_sharing;
+ 
++    //!Auto-read Qos (micro-ROS extension). Agent auto-starts reading on creation. Local only.
++    AutoReadQosPolicy m_autoRead;
++
+     /**
+      * Set Qos from another class
+      * @param readerqos Reference from a ReaderQos object.
+diff --git a/include/fastrtps/xmlparser/XMLParserCommon.h b/include/fastrtps/xmlparser/XMLParserCommon.h
+index 9c66279..d7b5c75 100644
+--- a/include/fastrtps/xmlparser/XMLParserCommon.h
++++ b/include/fastrtps/xmlparser/XMLParserCommon.h
+@@ -204,6 +204,7 @@ extern const char* DEADLINE;
+ extern const char* LATENCY_BUDGET;
+ extern const char* LIVELINESS;
+ extern const char* RELIABILITY;
++extern const char* AUTO_READ; //!< micro-ROS extension (auto-read reader QoS)
+ extern const char* LIFESPAN;
+ extern const char* TIME_FILTER;
+ extern const char* OWNERSHIP;
+diff --git a/src/cpp/rtps/xmlparser/XMLElementParser.cpp b/src/cpp/rtps/xmlparser/XMLElementParser.cpp
+index c8060fd..8f11cd4 100644
+--- a/src/cpp/rtps/xmlparser/XMLElementParser.cpp
++++ b/src/cpp/rtps/xmlparser/XMLElementParser.cpp
+@@ -1531,6 +1531,20 @@ XMLP_ret XMLParser::getXMLReaderQosPolicies(
+                 return XMLP_ret::XML_ERROR;
+             }
+         }
++        else if (strcmp(name, AUTO_READ) == 0)
++        {
++            // auto_read (micro-ROS extension): <auto_read><kind>AUTO_READ_ENABLED</kind></auto_read>
++            tinyxml2::XMLElement* p_kind = p_aux0->FirstChildElement("kind");
++            const char* kind_text = (nullptr != p_kind) ? p_kind->GetText() : nullptr;
++            if (nullptr != kind_text && strcmp(kind_text, "AUTO_READ_ENABLED") == 0)
++            {
++                qos.m_autoRead.kind = eprosima::fastdds::dds::AUTO_READ_ENABLED_QOS;
++            }
++            else
++            {
++                qos.m_autoRead.kind = eprosima::fastdds::dds::AUTO_READ_DISABLED_QOS;
++            }
++        }
+         else if (strcmp(name, PARTITION) == 0)
+         {
+             // partition
+diff --git a/src/cpp/rtps/xmlparser/XMLParserCommon.cpp b/src/cpp/rtps/xmlparser/XMLParserCommon.cpp
+index 4b8e397..865aea3 100644
+--- a/src/cpp/rtps/xmlparser/XMLParserCommon.cpp
++++ b/src/cpp/rtps/xmlparser/XMLParserCommon.cpp
+@@ -191,6 +191,7 @@ const char* DEADLINE = "deadline";
+ const char* LATENCY_BUDGET = "latencyBudget";
+ const char* LIVELINESS = "liveliness";
+ const char* RELIABILITY = "reliability";
++const char* AUTO_READ = "auto_read"; //!< micro-ROS extension (auto-read reader QoS)
+ const char* LIFESPAN = "lifespan";
+ const char* TIME_FILTER = "timeBasedFilter";
+ const char* OWNERSHIP = "ownership";

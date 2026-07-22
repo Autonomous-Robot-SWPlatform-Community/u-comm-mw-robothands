@@ -75,7 +75,8 @@ def collect_status():
             "docker logs --tail 3000 microros-agent-pure 2>&1"
             " | grep -aE '(info|error|warn)[[:space:]]+[|]' | tail -30;"
             "echo ===SUBLOG===;"
-            "docker logs --tail 30 microros-sub 2>&1;"
+            "docker logs --tail 30 \\$(docker ps --format '{{.Names}}' "
+            "| grep -E 'microros-(sub|ftl|echo)' | head -1) 2>&1;"
             "echo ===PORT===;"
             "netstat -ulpn 2>/dev/null | grep -w 8888 || echo NOLISTEN\"")
         if rc != 0:
@@ -103,8 +104,11 @@ def collect_status():
                              if "NOLISTEN" not in l),
             "log": agent_log[-30:],
         }
+        sub_name = next((n for n in ("microros-sub", "microros-ftl", "microros-echo")
+                         if n in containers), None)
         result["sub"] = {
-            "container": containers.get("microros-sub", "not found"),
+            "container": (f"{sub_name}: {containers[sub_name]}" if sub_name
+                          else "not found"),
             "log": sections.get("SUBLOG", [])[-30:],
         }
 
