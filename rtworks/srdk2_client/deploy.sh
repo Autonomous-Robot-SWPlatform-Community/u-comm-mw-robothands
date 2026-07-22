@@ -18,6 +18,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 case "${1:-}" in
     build)
+        rsync -a --delete "$HERE/../microros_client/msgs/" "$HERE/msgs/"
         docker build -t "$IMAGE" "$HERE" ;;
     push)
         docker save "$IMAGE" | ssh "$BOARD" docker load ;;

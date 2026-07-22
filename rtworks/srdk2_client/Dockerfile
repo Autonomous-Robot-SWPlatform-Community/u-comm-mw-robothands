@@ -33,11 +33,13 @@ RUN . /opt/ros/humble/setup.sh && \
     . install/local_setup.sh && \
     ros2 run micro_ros_setup build_firmware.sh
 
+# 커스텀 메시지 (원본: ../microros_client/msgs — deploy.sh build가 동기화)
+COPY msgs/ /uros_ws/src/
 COPY app/ /uros_ws/src/srdk2_client/
 
 RUN . /opt/ros/humble/setup.sh && \
     . /uros_ws/install/local_setup.sh && \
-    colcon build --packages-select srdk2_client \
+    colcon build --packages-select rtworks_msgs srdk2_client \
         --cmake-args -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=ON
 
 ENV RMW_IMPLEMENTATION=rmw_microxrcedds
