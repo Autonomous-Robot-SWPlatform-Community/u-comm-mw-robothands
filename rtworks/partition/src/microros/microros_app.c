@@ -17,25 +17,27 @@
 #include "microros_allocator.h"
 #include "microros_transport.h"
 
-/* ── FTL-FULL: 세션 수립부터 첫 메시지까지 전 구간 반복 측정 ──────────────
- * 반복마다 (새 client key로) 세션→participant 등록→구독 등록→첫 콜백 전체를
- * 새로 수행하고 각 구간을 자기 시계로 기록한다. 완전 콜드스타트(전원 리부트)에서
- * 빠지는 것은 net_init/lwip 기동뿐.
- *   [FTLF] iter=i session=..us node=..us sub=..us first=..us total=..us
- * 측정 대상: SRDK-II ftl 컨테이너가 지속 발행하는 /ftl_a (100Hz).
- * 측정이 끝나면 통계를 출력하고, /ftl_b 지속 발행 세션을 열어 유지한다
- * (host PC native discovery 측정 및 FTL-B의 발행원). */
+/* ── FULL-RTT A/B 하니스 (STEP2 지표) ────────────────────────────────────
+ * 반복마다 완전 콜드스타트로 왕복 경로 전체를 측정한다:
+ *   세션 수립 → participant 등록 → ping publisher + pong subscription 생성
+ *   → /rtworks_ping(t1) 을 10ms 주기로 발행 (매칭 전 유실 대비 반복 송신)
+ *   → SRDK-II echo가 /rtworks_pong 으로 반사 → 첫 pong 수신까지.
+ * 변형: pong 구독 QoS만 다름
+ *   RTTA = BEST_EFFORT (일반: client가 READ_DATA 요청)
+ *   RTTR = AUTOREAD_EFFORT (agent 자동 push)
+ * 기록: session/node/ent(엔티티 생성)/first_pong(엔티티완료→첫pong)/total,
+ *       rtt(성공 ping의 실제 왕복 = 수신시각 − pong 페이로드의 t1), pings(송신 수) */
 
 #define AGENT_IP        "192.0.2.100"
 #define AGENT_PORT      8888
 #define CLIENT_KEY_BASE 0xCA000000u
 
-#define SUB_TOPIC       "ftl_a"
-#define PUB_TOPIC       "ftl_b"
-#define PUB_PERIOD_MS   10
-#define FTL_ITERS       300
-#define FTL_TIMEOUT_NS  (10LL * 1000 * 1000 * 1000)
-#define FTL_GAP_NS      (500LL * 1000 * 1000)
+#define PING_TOPIC      "rtworks_ping"
+#define PONG_TOPIC      "rtworks_pong"
+#define PING_PERIOD_NS  (10LL * 1000 * 1000)
+#define RTT_ITERS       300
+#define RTT_TIMEOUT_NS  (10LL * 1000 * 1000 * 1000)
+#define RTT_GAP_NS      (500LL * 1000 * 1000)
 
 #define APPCHECK(tag, cond)                                   \
   do {                                                        \
@@ -47,10 +49,11 @@
 
 static microros_udp_args_t g_udp_args;
 static std_msgs__msg__Int64 g_sub_msg;
-static std_msgs__msg__Int64 g_pub_msg;
+static std_msgs__msg__Int64 g_ping_msg;
 
-static volatile int g_got_first = 0;
-static volatile int64_t g_first_ns = 0;
+static volatile int g_got_pong = 0;
+static volatile int64_t g_pong_ns = 0;
+static volatile int64_t g_pong_t1 = 0;
 
 static int64_t now_ns(void) {
   struct timespec ts;
@@ -58,11 +61,12 @@ static int64_t now_ns(void) {
   return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
-static void ftl_sub_cb(const void *msgin) {
-  (void)msgin;
-  if (!g_got_first) {
-    g_first_ns = now_ns();
-    g_got_first = 1;
+static void pong_cb(const void *msgin) {
+  const std_msgs__msg__Int64 *m = (const std_msgs__msg__Int64 *)msgin;
+  if (!g_got_pong) {
+    g_pong_ns = now_ns();
+    g_pong_t1 = m->data;
+    g_got_pong = 1;
   }
 }
 
@@ -71,11 +75,11 @@ static int cmp_i64(const void *a, const void *b) {
   return (va > vb) - (va < vb);
 }
 
-/* 한 번의 풀 콜드스타트 측정. 성공 시 0, 실패 단계 번호 반환. */
-static int ftl_full_once(rcutils_allocator_t *alloc, int iter,
-                         rmw_qos_reliability_policy_t sub_reliability,
-                         int64_t *o_session, int64_t *o_node,
-                         int64_t *o_sub, int64_t *o_first) {
+/* 완전 콜드스타트 왕복 1회. 성공 0, 실패 시 단계번호. */
+static int rtt_full_once(rcutils_allocator_t *alloc, int iter,
+                         rmw_qos_reliability_policy_t pong_rel,
+                         int64_t *o_session, int64_t *o_node, int64_t *o_ent,
+                         int64_t *o_first, int64_t *o_rtt, int *o_pings) {
   rcl_init_options_t init_options = rcl_get_zero_initialized_init_options();
   if (rcl_init_options_init(&init_options, *alloc) != RCL_RET_OK) return 1;
   rmw_init_options_t *rmw_options =
@@ -86,128 +90,136 @@ static int ftl_full_once(rcutils_allocator_t *alloc, int iter,
   int ret = 0;
   rclc_support_t support;
   rcl_node_t node;
-  rcl_subscription_t sub;
+  rcl_publisher_t ping_pub;
+  rcl_subscription_t pong_sub;
   rclc_executor_t executor = rclc_executor_get_zero_initialized_executor();
-  int has_support = 0, has_node = 0, has_sub = 0, has_exec = 0;
+  int has_support = 0, has_node = 0, has_pub = 0, has_sub = 0, has_exec = 0;
 
-  rmw_qos_profile_t qos = rmw_qos_profile_default;
-  qos.reliability = sub_reliability;
-  qos.history = RMW_QOS_POLICY_HISTORY_KEEP_LAST;
-  qos.depth = 1;
-  qos.durability = RMW_QOS_POLICY_DURABILITY_VOLATILE;
+  rmw_qos_profile_t pub_qos = rmw_qos_profile_default;
+  pub_qos.reliability = RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT;
+  pub_qos.history = RMW_QOS_POLICY_HISTORY_KEEP_LAST;
+  pub_qos.depth = 1;
+  pub_qos.durability = RMW_QOS_POLICY_DURABILITY_VOLATILE;
+
+  rmw_qos_profile_t sub_qos = pub_qos;
+  sub_qos.reliability = pong_rel;
 
   int64_t k0 = now_ns();
 
-  /* 1) 세션 수립 (CREATE_CLIENT 핸드셰이크 포함) */
   if (rclc_support_init_with_options(&support, 0, NULL, &init_options,
                                      alloc) != RCL_RET_OK) { ret = 1; goto out; }
   has_support = 1;
   int64_t k1 = now_ns();
 
-  /* 2) participant 등록 */
-  if (rclc_node_init_default(&node, "ftl_node", "", &support) != RCL_RET_OK) {
+  if (rclc_node_init_default(&node, "rtt_node", "", &support) != RCL_RET_OK) {
     ret = 2; goto out;
   }
   has_node = 1;
   int64_t k2 = now_ns();
 
-  /* 3) 구독 등록 (subscriber + datareader) */
-  if (rclc_subscription_init(&sub, &node,
+  if (rclc_publisher_init(&ping_pub, &node,
+                          ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int64),
+                          PING_TOPIC, &pub_qos) != RCL_RET_OK) { ret = 3; goto out; }
+  has_pub = 1;
+  if (rclc_subscription_init(&pong_sub, &node,
                              ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int64),
-                             SUB_TOPIC, &qos) != RCL_RET_OK) { ret = 3; goto out; }
+                             PONG_TOPIC, &sub_qos) != RCL_RET_OK) { ret = 3; goto out; }
   has_sub = 1;
   int64_t k3 = now_ns();
 
-  /* 4) 첫 메시지 대기 */
   if (rclc_executor_init(&executor, &support.context, 1, alloc) != RCL_RET_OK) {
     ret = 4; goto out;
   }
   has_exec = 1;
-  if (rclc_executor_add_subscription(&executor, &sub, &g_sub_msg, &ftl_sub_cb,
+  if (rclc_executor_add_subscription(&executor, &pong_sub, &g_sub_msg, &pong_cb,
                                      ON_NEW_DATA) != RCL_RET_OK) { ret = 4; goto out; }
-  g_got_first = 0;
-  int64_t deadline = k3 + FTL_TIMEOUT_NS;
-  while (!g_got_first && now_ns() < deadline) {
-    rclc_executor_spin_some(&executor, RCL_MS_TO_NS(2));
+
+  /* ping 반복 송신 + 첫 pong 대기 */
+  g_got_pong = 0;
+  int pings = 0;
+  int64_t deadline = k3 + RTT_TIMEOUT_NS;
+  int64_t next_ping = 0;
+  while (!g_got_pong && now_ns() < deadline) {
+    int64_t t = now_ns();
+    if (t >= next_ping) {
+      g_ping_msg.data = t;
+      if (rcl_publish(&ping_pub, &g_ping_msg, NULL) == RCL_RET_OK) {
+        pings++;
+      }
+      next_ping = t + PING_PERIOD_NS;
+    }
+    rclc_executor_spin_some(&executor, RCL_MS_TO_NS(1));
   }
-  if (!g_got_first) { ret = 5; goto out; }
+  if (!g_got_pong) { ret = 5; goto out; }
 
   *o_session = (k1 - k0) / 1000;
   *o_node = (k2 - k1) / 1000;
-  *o_sub = (k3 - k2) / 1000;
-  *o_first = (g_first_ns - k3) / 1000;
+  *o_ent = (k3 - k2) / 1000;
+  *o_first = (g_pong_ns - k3) / 1000;
+  *o_rtt = (g_pong_ns - g_pong_t1) / 1000;
+  *o_pings = pings;
 
 out:
-  if (has_exec) {
-    rcl_ret_t rc = rclc_executor_fini(&executor); (void)rc;
-  }
-  if (has_sub) {
-    rcl_ret_t rc = rcl_subscription_fini(&sub, &node); (void)rc;
-  }
-  if (has_node) {
-    rcl_ret_t rc = rcl_node_fini(&node); (void)rc;
-  }
-  if (has_support) {
-    rcl_ret_t rc = rclc_support_fini(&support); (void)rc;
-  }
-  {
-    rcl_ret_t rc = rcl_init_options_fini(&init_options); (void)rc;
-  }
+  if (has_exec) { rcl_ret_t rc = rclc_executor_fini(&executor); (void)rc; }
+  if (has_sub) { rcl_ret_t rc = rcl_subscription_fini(&pong_sub, &node); (void)rc; }
+  if (has_pub) { rcl_ret_t rc = rcl_publisher_fini(&ping_pub, &node); (void)rc; }
+  if (has_node) { rcl_ret_t rc = rcl_node_fini(&node); (void)rc; }
+  if (has_support) { rcl_ret_t rc = rclc_support_fini(&support); (void)rc; }
+  { rcl_ret_t rc = rcl_init_options_fini(&init_options); (void)rc; }
   if (ret != 0) {
-    printf("[FTLF] iter=%d FAILED at step %d\n", iter, ret);
+    printf("[RTTF] iter=%d FAILED at step %d\n", iter, ret);
   }
   return ret;
 }
 
-
-static void run_full_variant(const char *tag,
-                             rmw_qos_reliability_policy_t rel,
-                             rcutils_allocator_t *alloc,
-                             RETURN_CODE_TYPE *a653_ret) {
-  static int64_t s_session[FTL_ITERS], s_node[FTL_ITERS], s_sub[FTL_ITERS],
-      s_first[FTL_ITERS], s_total[FTL_ITERS];
+static void run_rtt_variant(const char *tag, rmw_qos_reliability_policy_t rel,
+                            rcutils_allocator_t *alloc,
+                            RETURN_CODE_TYPE *a653_ret) {
+  static int64_t s_total[RTT_ITERS], s_first[RTT_ITERS], s_rtt[RTT_ITERS];
+  int64_t sum_pings = 0;
   int ok = 0;
 
-  for (int iter = 1; iter <= FTL_ITERS; iter++) {
-    int64_t v_session = 0, v_node = 0, v_sub = 0, v_first = 0;
-    if (ftl_full_once(alloc, iter, rel, &v_session, &v_node, &v_sub,
-                      &v_first) == 0) {
-      s_session[ok] = v_session;
-      s_node[ok] = v_node;
-      s_sub[ok] = v_sub;
-      s_first[ok] = v_first;
-      s_total[ok] = v_session + v_node + v_sub + v_first;
+  for (int iter = 1; iter <= RTT_ITERS; iter++) {
+    int64_t v_s = 0, v_n = 0, v_e = 0, v_f = 0, v_r = 0;
+    int v_p = 0;
+    if (rtt_full_once(alloc, iter, rel, &v_s, &v_n, &v_e, &v_f, &v_r,
+                      &v_p) == 0) {
+      s_total[ok] = v_s + v_n + v_e + v_f;
+      s_first[ok] = v_f;
+      s_rtt[ok] = v_r;
+      sum_pings += v_p;
       printf("[%s] iter=%d session=%" PRId64 "us node=%" PRId64
-             "us sub=%" PRId64 "us first=%" PRId64 "us total=%" PRId64 "us\n",
-             tag, iter, v_session, v_node, v_sub, v_first, s_total[ok]);
+             "us ent=%" PRId64 "us first_pong=%" PRId64 "us rtt=%" PRId64
+             "us pings=%d total=%" PRId64 "us\n",
+             tag, iter, v_s, v_n, v_e, v_f, v_r, v_p, s_total[ok]);
       ok++;
     }
-    TIMED_WAIT(FTL_GAP_NS, a653_ret);
+    TIMED_WAIT(RTT_GAP_NS, a653_ret);
   }
 
   if (ok > 0) {
     int64_t sum = 0;
     for (int i = 0; i < ok; i++) sum += s_total[i];
     qsort(s_total, ok, sizeof(int64_t), cmp_i64);
-    qsort(s_session, ok, sizeof(int64_t), cmp_i64);
-    qsort(s_node, ok, sizeof(int64_t), cmp_i64);
-    qsort(s_sub, ok, sizeof(int64_t), cmp_i64);
     qsort(s_first, ok, sizeof(int64_t), cmp_i64);
+    qsort(s_rtt, ok, sizeof(int64_t), cmp_i64);
     printf("[%s-STAT] n=%d/%d total avg=%" PRId64 "us min=%" PRId64
-           "us p50=%" PRId64 "us p90=%" PRId64 "us max=%" PRId64 "us\n",
-           tag, ok, FTL_ITERS, sum / ok, s_total[0], s_total[ok / 2],
-           s_total[(ok * 9) / 10], s_total[ok - 1]);
-    printf("[%s-STAT] p50 breakdown: session=%" PRId64 "us node=%" PRId64
-           "us sub=%" PRId64 "us first=%" PRId64 "us\n",
-           tag, s_session[ok / 2], s_node[ok / 2], s_sub[ok / 2],
-           s_first[ok / 2]);
+           "us p50=%" PRId64 "us p90=%" PRId64 "us p99=%" PRId64
+           "us max=%" PRId64 "us\n",
+           tag, ok, RTT_ITERS, sum / ok, s_total[0], s_total[ok / 2],
+           s_total[(ok * 9) / 10], s_total[(ok * 99) / 100], s_total[ok - 1]);
+    printf("[%s-STAT] first_pong p50=%" PRId64 "us max=%" PRId64
+           "us | wire-rtt p50=%" PRId64 "us max=%" PRId64
+           "us | avg_pings=%" PRId64 "\n",
+           tag, s_first[ok / 2], s_first[ok - 1], s_rtt[ok / 2], s_rtt[ok - 1],
+           sum_pings / ok);
   } else {
     printf("[%s-STAT] no successful samples\n", tag);
   }
 }
 
 void microros_app_process(void) {
-  printf("[micro-ROS] FTL-FULL harness start (agent %s:%d)\n",
+  printf("[micro-ROS] FULL-RTT A/B harness start (agent %s:%d)\n",
          AGENT_IP, AGENT_PORT);
 
   APPCHECK("udp_args_init",
@@ -221,53 +233,15 @@ void microros_app_process(void) {
   rcutils_allocator_t allocator = microros_get_allocator();
   RETURN_CODE_TYPE a653_ret = NO_ERROR;
 
-  /* ── 풀 콜드스타트 FTL A/B: 일반 vs AUTOREAD_EFFORT ── */
-  run_full_variant("FULLA", RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT,
-                   &allocator, &a653_ret);
-  run_full_variant("FULLR", RMW_UXRCE_QOS_RELIABILITY_AUTOREAD_EFFORT,
-                   &allocator, &a653_ret);
+  printf("[micro-ROS] A: pong sub BEST_EFFORT x%d\n", RTT_ITERS);
+  run_rtt_variant("RTTA", RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT,
+                  &allocator, &a653_ret);
+  printf("[micro-ROS] R: pong sub AUTOREAD_EFFORT x%d\n", RTT_ITERS);
+  run_rtt_variant("RTTR", RMW_UXRCE_QOS_RELIABILITY_AUTOREAD_EFFORT,
+                  &allocator, &a653_ret);
 
-  /* ── 측정 후: /ftl_b 지속 발행 세션 유지 (host discovery/FTL-B 발행원) ── */
-  printf("[micro-ROS] FTL-FULL done; starting steady publisher /%s\n", PUB_TOPIC);
-
-  rcl_init_options_t init_options = rcl_get_zero_initialized_init_options();
-  APPCHECK("pub_init_options",
-           rcl_init_options_init(&init_options, allocator) == RCL_RET_OK);
-  rmw_init_options_t *rmw_options =
-      rcl_init_options_get_rmw_init_options(&init_options);
-  uint32_t key = CLIENT_KEY_BASE | ((uint32_t)now_ns() & 0x00FFFFFFu);
-  APPCHECK("pub_client_key",
-           rmw_uros_options_set_client_key(key, rmw_options) == RMW_RET_OK);
-
-  rclc_support_t support;
-  APPCHECK("pub_support",
-           rclc_support_init_with_options(&support, 0, NULL, &init_options,
-                                          &allocator) == RCL_RET_OK);
-  rcl_node_t node;
-  APPCHECK("pub_node",
-           rclc_node_init_default(&node, "rtworks_node", "", &support) == RCL_RET_OK);
-
-  rmw_qos_profile_t qos = rmw_qos_profile_default;
-  qos.reliability = RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT;
-  qos.history = RMW_QOS_POLICY_HISTORY_KEEP_LAST;
-  qos.depth = 1;
-  qos.durability = RMW_QOS_POLICY_DURABILITY_VOLATILE;
-
-  rcl_publisher_t pub;
-  APPCHECK("pub_pub",
-           rclc_publisher_init(&pub, &node,
-                               ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int64),
-                               PUB_TOPIC, &qos) == RCL_RET_OK);
-
-  int64_t count = 0;
+  printf("[micro-ROS] FULL-RTT A/B done\n");
   for (;;) {
-    g_pub_msg.data = now_ns();
-    if (rcl_publish(&pub, &g_pub_msg, NULL) == RCL_RET_OK) {
-      count++;
-      if (count % 1000 == 0) {
-        printf("[micro-ROS] pub #%" PRId64 " rc=0\n", count);
-      }
-    }
-    TIMED_WAIT((int64_t)PUB_PERIOD_MS * 1000000LL, &a653_ret);
+    TIMED_WAIT(1000000000LL, &a653_ret);
   }
 }
