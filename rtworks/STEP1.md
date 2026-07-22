@@ -224,6 +224,24 @@ first가 지배적이며 ~71ms에 몰려 있는 것은 Fast-DDS discovery announ
 - 하니스: ② partition `microros_app.c`(FTL-FULL 모드), ③ `dashboard/host_ftl_discovery.py`
   (`docker run --net host ros:humble`로 실행, stm32의 /ftl_b 지속 발행 필요)
 
+## 8-3. 커스텀 메시지 (rtworks_msgs) — 검증 완료
+
+`.msg` 파일 하나로 커스텀 타입을 추가하는 경로가 구축·검증됨. **agent와 XML 패치는 무변경**
+(agent는 CDR 중계만, dataType 이름은 자동 생성).
+
+```
+microros_client/msgs/rtworks_msgs/msg/HandCmd.msg   ← 여기에 .msg 추가가 전부
+  ├─ entrypoint가 mcu_ws에 자동 편입 → rosidl 생성 → libmicroros.a
+  └─ srdk2_client/deploy.sh build 가 동일 패키지를 이미지에 동기화
+```
+
+- 샘플: `HandCmd{finger_id, position, effort, stamp_ns}` — **고정 크기 필드만** 사용
+  (문자열/가변배열은 수신측 메모리 할당 필요 → 실시간 관점에서도 고정 크기 권장)
+- 검증: stm32가 /hand_cmd 10Hz 발행 → SRDK-II 네이티브 reader 수신 확인
+- 사용법: stm32 앱에서 `ROSIDL_GET_MSG_TYPE_SUPPORT(rtworks_msgs, msg, HandCmd)`
+- ⚠️ 함정: microros-client:pure 이미지는 `ENV RMW_IMPLEMENTATION=rmw_microxrcedds`라서
+  그 안에서 네이티브 ros2 CLI를 쓰려면 `-e RMW_IMPLEMENTATION=rmw_fastrtps_cpp` 오버라이드 필요
+
 ## 9. 남은 항목 (STEP 2 후보)
 
 - [ ] SRDK-II의 **구 docker 이미지/컨테이너 정리** (microros-agent:* 7개 등 — 사용자 확인 대기)
