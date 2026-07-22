@@ -51,6 +51,16 @@ init_mcu_ws() {
     touch "$mcu_ws/uros/rclc/rclc_examples/COLCON_IGNORE"
   fi
 
+  # 커스텀 메시지 패키지 편입 (msgs/* → mcu_ws/uros/, 매번 동기화)
+  shopt -s nullglob
+  for m in "$CFG"/msgs/*/; do
+    name=$(basename "$m")
+    echo "[init] custom msgs package: $name"
+    rm -rf "$WS/mcu_ws/uros/$name"
+    cp -r "$m" "$WS/mcu_ws/uros/$name"
+  done
+  shopt -u nullglob
+
   # 패치 시리즈 적용 (idempotent: 이미 적용된 패치는 건너뜀)
   shopt -s nullglob
   for p in "$CFG"/patches/*.patch; do
