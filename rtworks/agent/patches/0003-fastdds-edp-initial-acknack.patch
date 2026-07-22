@@ -1,0 +1,23 @@
+diff --git a/src/cpp/rtps/builtin/discovery/endpoint/EDPSimple.cpp b/src/cpp/rtps/builtin/discovery/endpoint/EDPSimple.cpp
+index a601275..dfd8992 100644
+--- a/src/cpp/rtps/builtin/discovery/endpoint/EDPSimple.cpp
++++ b/src/cpp/rtps/builtin/discovery/endpoint/EDPSimple.cpp
+@@ -51,7 +51,7 @@ namespace fastrtps {
+ namespace rtps {
+ 
+ // Default configuration values for EDP entities.
+-static const Duration_t edp_heartbeat_period{1, 0}; // 1 second
++static const Duration_t edp_heartbeat_period{0, 100 * 1000 * 1000}; // robothands: 1s -> 100ms (lost-initial-EDP recovery bound)
+ static const Duration_t edp_nack_response_delay{0, 100 * 1000 }; // 100 milliseconds
+ static const Duration_t edp_nack_supression_duration{0, 10 * 1000}; // 10 milliseconds
+ static const Duration_t edp_heartbeat_response_delay{0, 10 * 1000}; // 10 milliseconds
+@@ -386,6 +386,9 @@ void EDPSimple::set_builtin_reader_attributes(
+ 
+     // Timings are configured using EDP default values
+     attributes.times.heartbeatResponseDelay = edp_heartbeat_response_delay;
++    // robothands: the 70ms default initialAcknackDelay dominates first-match
++    // latency for late-joining participants. Answer the first EDP heartbeat fast.
++    attributes.times.initialAcknackDelay.nanosec = 5 * 1000 * 1000;  // 5 ms
+ }
+ 
+ void EDPSimple::set_builtin_writer_attributes(
