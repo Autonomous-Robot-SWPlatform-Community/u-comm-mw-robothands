@@ -56,6 +56,19 @@ rclc_subscription_init(&sub, &node, TS, "hand_state", &qos);
 **음성 대조군 (무패치 pure agent):** BEST_EFFORT 30/30 정상 / AUTOREAD는 `sub_init FAILED`
 — 태그를 모르는 agent가 XML 파싱에서 즉시 거부. **조용한 무수신이 아니라 fail-fast.**
 
+**FTL-FULL 기준 A/B (세션 수립부터 첫 메시지까지 전체 창, 각 30회):**
+
+| | FULLA (일반) | FULLR (AUTOREAD) |
+|---|---|---|
+| total p50 | 77,858 µs | 77,855 µs |
+| p50 분해 | session 357 + node 3,236 + sub 2,109 + **first 72,118** | 358 + 3,225 + 2,114 + **72,171** |
+
+→ **전체 콜드스타트 기준으로는 두 방식이 사실상 동일(77.9ms).** 지배 요인이 participant
+discovery announcement 주기(~72ms)라서, AUTOREAD가 없애는 READ_DATA 왕복(~0.3ms)은
+그 안에 묻힌다. AUTOREAD의 개선은 **participant가 이미 있는 상태에서 구독을 만들 때**
+(3절 표: max 7.9→2.1ms)에 나타난다. FTL-FULL 자체를 줄이려면 discovery 주기 튜닝
+(agent Fast-DDS initial announcements)이 다음 지렛대 — STEP3 후보.
+
 **양성 증명:** AUTOREAD 30/30 수신 자체가 auto-push의 증거 (client는 READ_DATA를 보낸 적 없음).
 
 ## 4. 제약/주의
