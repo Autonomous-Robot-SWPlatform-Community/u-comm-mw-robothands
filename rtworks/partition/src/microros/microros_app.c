@@ -12,6 +12,7 @@
 #include <rclc/rclc.h>
 #include <rclc/executor.h>
 #include <rmw_microros/rmw_microros.h>
+#include <rtworks_msgs/msg/hand_cmd.h>
 #include <std_msgs/msg/int64.h>
 
 #include "microros_allocator.h"
@@ -246,6 +247,14 @@ void microros_app_process(void) {
                                ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int64),
                                PUB_TOPIC, &qos) == RCL_RET_OK);
 
+  /* 커스텀 메시지 publisher — rtworks_msgs/HandCmd (고정 크기 필드만) */
+  rcl_publisher_t hand_pub;
+  APPCHECK("hand_pub",
+           rclc_publisher_init(&hand_pub, &node,
+                               ROSIDL_GET_MSG_TYPE_SUPPORT(rtworks_msgs, msg, HandCmd),
+                               "hand_cmd", &qos) == RCL_RET_OK);
+  rtworks_msgs__msg__HandCmd hand_msg;
+
   int64_t count = 0;
   for (;;) {
     g_pub_msg.data = now_ns();
@@ -253,6 +262,16 @@ void microros_app_process(void) {
       count++;
       if (count % 1000 == 0) {
         printf("[micro-ROS] pub #%" PRId64 " rc=0\n", count);
+      }
+    }
+    /* 10Hz로 손가락 0-4를 순회하며 사인파 위치 명령 흉내 */
+    if (count % 10 == 0) {
+      hand_msg.finger_id = (int32_t)((count / 10) % 5);
+      hand_msg.position = 0.5f + 0.01f * (float)(count % 100);
+      hand_msg.effort = 0.3f;
+      hand_msg.stamp_ns = now_ns();
+      if (rcl_publish(&hand_pub, &hand_msg, NULL) != RCL_RET_OK) {
+        printf("[micro-ROS] hand_cmd publish failed\n");
       }
     }
     TIMED_WAIT((int64_t)PUB_PERIOD_MS * 1000000LL, &a653_ret);
