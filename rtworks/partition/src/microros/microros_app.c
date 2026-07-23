@@ -35,9 +35,9 @@
 #define PING_TOPIC      "rtworks_ping"
 #define PONG_TOPIC      "rtworks_pong"
 #define PING_PERIOD_NS  (10LL * 1000 * 1000)
-#define RTT_ITERS       300
+#define RTT_ITERS       150
 #define RTT_TIMEOUT_NS  (10LL * 1000 * 1000 * 1000)
-#define RTT_GAP_NS      (500LL * 1000 * 1000)
+#define RTT_GAP_NS      (300LL * 1000 * 1000)
 
 #define APPCHECK(tag, cond)                                   \
   do {                                                        \
