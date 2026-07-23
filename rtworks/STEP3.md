@@ -65,7 +65,29 @@ edp_heartbeat_period{0, 100 * 1000 * 1000};                        // 1s → 100
   구독 재생성(~2ms 비용). worst-case를 결정론적으로 ~60ms에 바운딩.
   hard real-time 요건 확정 시 근본 원인 추적 재개.
 
-## 5. 재실행
+## 5. 예산 창 배치 (40ms < x < 67ms, 목표 60ms) — 최종 구성
+
+요구가 "최대한 빠르게"에서 "**예산 창에 딱, 60ms에 걸치게**"로 바뀜에 따라 재튜닝:
+
+| 파라미터 | 값 | 역할 |
+|---|---|---|
+| initialAcknackDelay | **45ms** | 매칭을 40ms대에 배치 → 50ms ping tick 성공 → total ~59.7ms |
+| EDP heartbeat | 50ms | 유실 복구 상한 |
+| initial announcements | 20ms×200 | 위상 아웃라이어(394/720ms) 제거 |
+| **EDP push 모드** | **OFF** (`fastdds.push_mode=false`) | push의 '운좋으면 즉시(8ms)' fast-path 차단 → 하한 결정론화 |
+
+**검증 (AUTOREAD 운영 변형, 6부팅 × 150 = 900 콜드스타트 왕복):**
+- **창(40,67) 이탈 0/900** — min 49.5ms / max 61.2ms
+- p50: 59.6~59.8ms (4/6 부팅), 2/6 부팅은 50/60 이봉(부팅 위상) — 전부 창 내
+- 잔여 관찰: 비운영 변형(RTTA)에서만 즉시매칭 ~8.4ms가 6/900 — `is_local_reader()`
+  직송 경로(동일 프로세스 reader는 pull 모드 무시). 운영 변형에서는 미관측.
+- "항상 60 고정"(이봉 제거)이 필요하면 acknack +2~3ms 실험 — 단 다음 tick(68.6ms)이
+  67 초과라 매칭 분포가 50ms tick을 넘지 않는지 확인하며 진행해야 함.
+
+배치 공식: `total ≈ 고정부 8ms + [매칭(acknack+α) → 다음 10ms ping tick] + 0.6ms`
+(ping tick 주기도 배치의 절반 축 — 하니스/앱의 발행 주기와 함께 설계할 것)
+
+## 5-1. 재실행
 
 베이스라인/패치 A/B는 agent 이미지 태그로 전환: `microros-agent:{pure|autoread}`
 (autoread 태그에 EDP 패치 포함). 측정은 FTL-FULL A/B 하니스(partition 펌웨어) + sonoff cycle.
