@@ -90,12 +90,32 @@ python3 -m pip install --user jinja2 jsonschema        # ⚠️ 아래 "함정" 
 2. 전원 사이클: **sonoff-power** `sonoff.sh cycle 5`
 3. 콘솔 검증: **board-term** `board.sh boot-check stm32mp1` (PHY TIMEOUT이면 재사이클, 최대 3회)
 
-## micro-ROS 통합 (다음 단계 — 아직 이 빌드에 미포함)
+## micro-ROS client 통합 (2026-07-21 검증 완료)
 
-현재 검증된 범위는 **pure RTWORKS 빌드**까지다. micro-ROS client(LWIP UDP + XRCE-DDS)를
-partition에 통합하는 작업은 새 구조로 재설계 예정 (ARCHITECTURE.md: refs 대신 XML, 새 QoS).
-구현 참고자료: 구 리포 `/home/swkim/rtworks_microros/micro_ros_build/` (이전 시도, 구조는 폐기).
-통합이 확정되면 이 스킬에 절차를 추가할 것.
+파티션 `feature/microros-publisher` 브랜치에 micro-ROS publisher가 통합되어 있다.
+전체 파이프라인 (수정 종류별 진입점):
+
+```bash
+MC=/home/swkim/robothands/microros_client
+# (a) micro-ROS 라이브러리/패치/meta 수정 시:
+bash $MC/build.sh build-only && bash $MC/export.sh    # libmicroros.a → partition/lib/microros/
+# (b) 파티션 앱(src/microros/*)만 수정 시: (a) 불필요
+bash /home/swkim/robothands/.claude/skills/rtworks-microros-build/scripts/build.sh build
+# (c) 보드 검증 루프:
+bash /home/swkim/robothands/agent/check_comm.sh              # 상시 게이트
+bash /home/swkim/robothands/.claude/skills/board-term/scripts/board.sh clear stm32mp1
+bash /home/swkim/robothands/.claude/skills/sonoff-power/scripts/sonoff.sh cycle 5
+#   → UART: "publishing /rtworks_ping" / agent 로그: "datawriter created"
+#   → 수신: ssh root@192.0.2.100 "docker logs --tail 5 microros-sub"
+```
+
+- 생성 모드: **xml** (patches/0001이 Humble rmw에 복원, QoS를 XML에 완전 명시).
+  롤백은 `$MC/config/colcon.meta`의 `CREATION_MODE`를 `bin`으로 — 둘 다 실보드 검증됨.
+- 앱 QoS는 `partition/src/microros/microros_app.c`의 `rmw_qos_profile_t`에서 제어.
+- 삼자 통신 구성: stm32mp1(192.0.2.50, client_key 0xCAFE0001) ↔ agent(192.0.2.100:8888,
+  `microros-agent-pure`) ↔ SRDK-II subscriber(`microros-sub` 컨테이너).
+- ⚠️ tmux `clear`는 스크롤백만 지운다 — 보이는 화면의 이전 부팅 로그가 read에 섞일 수 있으니
+  파워 사이클 직후 read는 U-Boot 배너 이후 내용만 신뢰할 것.
 
 ## 파일
 

@@ -1,5 +1,5 @@
 diff --git a/src/cpp/rtps/builtin/discovery/endpoint/EDPSimple.cpp b/src/cpp/rtps/builtin/discovery/endpoint/EDPSimple.cpp
-index a601275..fbc9e07 100644
+index a601275..107c383 100644
 --- a/src/cpp/rtps/builtin/discovery/endpoint/EDPSimple.cpp
 +++ b/src/cpp/rtps/builtin/discovery/endpoint/EDPSimple.cpp
 @@ -51,7 +51,7 @@ namespace fastrtps {
@@ -17,7 +17,20 @@ index a601275..fbc9e07 100644
      attributes.times.heartbeatResponseDelay = edp_heartbeat_response_delay;
 +    // robothands: the 70ms default initialAcknackDelay dominates first-match
 +    // latency for late-joining participants. Answer the first EDP heartbeat fast.
-+    attributes.times.initialAcknackDelay.nanosec = 5 * 1000 * 1000;  // 5 ms
++    attributes.times.initialAcknackDelay.nanosec = 45 * 1000 * 1000;  // 45 ms — total ~59ms (60ms 목표, budget 40-67ms)
  }
  
  void EDPSimple::set_builtin_writer_attributes(
+@@ -397,6 +400,12 @@ void EDPSimple::set_builtin_writer_attributes(
+     attributes.times.heartbeatPeriod = edp_heartbeat_period;
+     attributes.times.nackResponseDelay = edp_nack_response_delay;
+     attributes.times.nackSupressionDuration = edp_nack_supression_duration;
++
++    // robothands: disable push mode so first EDP data always flows via
++    // heartbeat -> (initialAcknackDelay) -> data. Closes the rare instant-match
++    // fast path that undercuts the deterministic matching-latency floor.
++    attributes.endpoint.properties.properties().emplace_back(
++            "fastdds.push_mode", "false");
+ }
+ 
+ bool EDPSimple::createSEDPEndpoints()
