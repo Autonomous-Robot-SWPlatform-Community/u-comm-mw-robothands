@@ -1,5 +1,5 @@
 diff --git a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/utils.c b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/utils.c
-index 45a18c8..01b6263 100644
+index 45a18c8..2f886b4 100644
 --- a/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/utils.c
 +++ b/uros/rmw_microxrcedds/rmw_microxrcedds_c/src/utils.c
 @@ -109,11 +109,21 @@ int build_participant_xml(
@@ -16,8 +16,8 @@ index 45a18c8..01b6263 100644
 +    "<builtin>"
 +    "<discovery_config>"
 +    "<initialAnnouncements>"
-+    "<count>40</count>"
-+    "<period><nanosec>5000000</nanosec></period>"
++    "<count>200</count>"
++    "<period><nanosec>20000000</nanosec></period>"
 +    "</initialAnnouncements>"
 +    "</discovery_config>"
 +    "</builtin>"
