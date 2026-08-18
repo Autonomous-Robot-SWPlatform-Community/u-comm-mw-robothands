@@ -28,6 +28,18 @@
  * 기록: session/node/ent(엔티티 생성)/first_pong(엔티티완료→첫pong)/total,
  *       rtt(성공 ping의 실제 왕복 = 수신시각 − pong 페이로드의 t1), pings(송신 수) */
 
+#ifndef MICROROS_QOS_AUTOREAD
+#define MICROROS_QOS_AUTOREAD 0
+#endif
+
+#if MICROROS_QOS_AUTOREAD
+#define QOS_MODE_NAME "AUTOREAD"
+#define QOS_MODE_REL  RMW_UXRCE_QOS_RELIABILITY_AUTOREAD_EFFORT
+#else
+#define QOS_MODE_NAME "BEST_EFFORT"
+#define QOS_MODE_REL  RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT
+#endif
+
 #define AGENT_IP        "192.0.2.100"
 #define AGENT_PORT      8888
 #define CLIENT_KEY_BASE 0xCA000000u
@@ -219,7 +231,8 @@ static void run_rtt_variant(const char *tag, rmw_qos_reliability_policy_t rel,
 }
 
 void microros_app_process(void) {
-  printf("[micro-ROS] FULL-RTT A/B harness start (agent %s:%d)\n",
+  printf("[micro-ROS] QoS mode: %s\n", QOS_MODE_NAME);
+  printf("[micro-ROS] FULL-RTT harness start (agent %s:%d)\n",
          AGENT_IP, AGENT_PORT);
 
   APPCHECK("udp_args_init",
@@ -233,14 +246,10 @@ void microros_app_process(void) {
   rcutils_allocator_t allocator = microros_get_allocator();
   RETURN_CODE_TYPE a653_ret = NO_ERROR;
 
-  printf("[micro-ROS] A: pong sub BEST_EFFORT x%d\n", RTT_ITERS);
-  run_rtt_variant("RTTA", RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT,
-                  &allocator, &a653_ret);
-  printf("[micro-ROS] R: pong sub AUTOREAD_EFFORT x%d\n", RTT_ITERS);
-  run_rtt_variant("RTTR", RMW_UXRCE_QOS_RELIABILITY_AUTOREAD_EFFORT,
-                  &allocator, &a653_ret);
+  printf("[micro-ROS] pong sub %s x%d\n", QOS_MODE_NAME, RTT_ITERS);
+  run_rtt_variant(QOS_MODE_NAME, QOS_MODE_REL, &allocator, &a653_ret);
 
-  printf("[micro-ROS] FULL-RTT A/B done\n");
+  printf("[micro-ROS] FULL-RTT done\n");
   for (;;) {
     TIMED_WAIT(1000000000LL, &a653_ret);
   }
