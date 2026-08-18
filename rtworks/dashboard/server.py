@@ -3,8 +3,10 @@
 
 의존성 없음(표준 라이브러리). 포트 8787.
   GET  /            대시보드 페이지
-  GET  /api/status  전체 상태 JSON (3초 캐시)
-  POST /api/reboot  sonoff 파워 사이클 (백그라운드)
+  GET  /report      진행 보고서(STEP1~3 요약) 페이지
+  GET  /api/status    전체 상태 JSON (3초 캐시)
+  POST /api/reboot    sonoff 파워 사이클 (백그라운드)
+  POST /api/qos/build {"mode":"best_effort"|"autoread"} — QoS 모드 빌드→배포→측정 (백그라운드)
 """
 import base64
 import hashlib
@@ -19,7 +21,11 @@ from pathlib import Path
 BOARD = "root@192.0.2.100"
 SONOFF = "/home/swkim/robothands/.claude/skills/sonoff-power/scripts/sonoff.sh"
 BOARD_SH = "/home/swkim/robothands/.claude/skills/board-term/scripts/board.sh"
+BUILD_QOS_SH = "/home/swkim/robothands/rtworks2/scripts/build_qos.sh"
 HERE = Path(__file__).parent
+
+QOS_MODES = {"best_effort": "BEST_EFFORT", "autoread": "AUTOREAD"}
+QOS_MEASURE_TIMEOUT = 240  # 부팅 후 STAT 라인 등장까지 최대 대기(초)
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m|\r")
 
@@ -125,6 +131,7 @@ def collect_status():
         result["uart"] = uart_merge(lines)
         pub = [l for l in lines if "pub #" in l or "publishing" in l]
         result["stm32_last_pub"] = pub[-1].strip() if pub else ""
+        result["qos_latest"] = _find_qos_result()
 
     threads = [threading.Thread(target=f) for f in (get_board, get_sonoff, get_uart)]
     for t in threads:
@@ -145,6 +152,96 @@ def do_reboot():
     _reboot.update(active=False, msg="")
 
 
+# QoS 빌드타임 선택(BEST_EFFORT / AUTOREAD) 빌드 → 배포 → 측정 파이프라인
+_qos = {"active": False, "mode": None, "stage": "", "detail": "",
+        "error": None, "result": None, "started": 0.0}
+_qos_lock = threading.Lock()
+
+STAT1_RE = re.compile(
+    r"\[(BEST_EFFORT|AUTOREAD)-STAT\] n=(\d+)/(\d+) total avg=(\d+)us "
+    r"min=(\d+)us p50=(\d+)us p90=(\d+)us p99=(\d+)us max=(\d+)us")
+STAT2_RE = re.compile(
+    r"\[(BEST_EFFORT|AUTOREAD)-STAT\] first_pong p50=(\d+)us max=(\d+)us \| "
+    r"wire-rtt p50=(\d+)us max=(\d+)us \| avg_pings=(\d+)")
+
+
+def _find_qos_result(tag=None):
+    """_uart_hist 전체에서 가장 최근 STAT 두 줄을 찾아 결과 dict으로 합친다.
+
+    tag가 주어지면 그 태그만, None이면 (트리거 주체와 무관하게) 버퍼에 있는
+    가장 최근 실행 결과를 반환한다 — 대시보드 밖에서(예: 시리얼 콘솔로 직접)
+    실행된 측정도 다음 UART 폴링 때 그대로 반영하기 위함이다.
+    """
+    with _uart_lock:
+        lines = list(_uart_hist)
+    r1 = r2 = None
+    for line in lines:
+        m = STAT1_RE.search(line)
+        if m and (tag is None or m.group(1) == tag):
+            r1 = m
+        m2 = STAT2_RE.search(line)
+        if m2 and (tag is None or m2.group(1) == tag):
+            r2 = m2
+    if not r1:
+        return None
+    result = {
+        "tag": r1.group(1), "n": int(r1.group(2)), "n_total": int(r1.group(3)),
+        "avg": int(r1.group(4)), "min": int(r1.group(5)),
+        "p50": int(r1.group(6)), "p90": int(r1.group(7)),
+        "p99": int(r1.group(8)), "max": int(r1.group(9)),
+    }
+    if r2 and r2.group(1) == r1.group(1):
+        result.update(
+            first_pong_p50=int(r2.group(2)), first_pong_max=int(r2.group(3)),
+            wire_rtt_p50=int(r2.group(4)), wire_rtt_max=int(r2.group(5)),
+            avg_pings=int(r2.group(6)))
+    return result
+
+
+def do_qos_run(mode):
+    tag = QOS_MODES[mode]
+    _qos.update(active=True, mode=mode, stage="building",
+                detail=f"{tag} 모드로 빌드 중...", error=None, result=None,
+                started=time.time())
+    rc, out = sh(f"bash {BUILD_QOS_SH} {mode}", timeout=600)
+    if rc != 0:
+        _qos.update(active=False, stage="failed",
+                     detail="빌드 실패", error=out[-2000:])
+        return
+
+    with _uart_lock:
+        _uart_hist.clear()
+    sh(f"bash {BOARD_SH} clear stm32mp1", timeout=10)
+
+    _qos.update(stage="rebooting", detail="전원 재투입 중...")
+    rc, out = sh(f"bash {SONOFF} cycle 5", timeout=30)
+    if rc != 0:
+        _qos.update(active=False, stage="failed",
+                     detail="전원 재투입 실패", error=out)
+        return
+
+    _qos.update(stage="booting", detail="보드 부팅 대기 중...")
+    time.sleep(15)
+
+    _qos.update(stage="measuring",
+                detail=f"{tag} 측정 진행 중 (최대 {QOS_MEASURE_TIMEOUT}s)...")
+    deadline = time.time() + QOS_MEASURE_TIMEOUT
+    result = None
+    while time.time() < deadline:
+        get_status_cached()  # _uart_hist 갱신 보장(웹소켓 클라이언트 없어도 진행)
+        result = _find_qos_result(tag)
+        if result:
+            break
+        time.sleep(3)
+
+    if result:
+        _qos.update(active=False, stage="done",
+                     detail=f"{tag} 측정 완료", result=result)
+    else:
+        _qos.update(active=False, stage="failed", detail="측정 결과 시간 초과",
+                     error=f"{QOS_MEASURE_TIMEOUT}s 내 [{tag}-STAT] 라인을 UART에서 찾지 못함")
+
+
 def get_status_cached():
     with _cache_lock:
         if time.time() - _cache["ts"] > 3 or _cache["data"] is None:
@@ -152,6 +249,7 @@ def get_status_cached():
             _cache["ts"] = time.time()
         data = dict(_cache["data"])
     data["reboot"] = dict(_reboot)
+    data["qos"] = dict(_qos)
     return data
 
 
@@ -189,6 +287,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/" or self.path.startswith("/index"):
             self._send(200, (HERE / "index.html").read_bytes(),
                        "text/html; charset=utf-8")
+        elif self.path == "/report" or self.path.startswith("/report"):
+            self._send(200, (HERE / "report.html").read_bytes(),
+                       "text/html; charset=utf-8")
         elif self.path == "/api/status":
             self._send(200, json.dumps(get_status_cached(), ensure_ascii=False))
         elif self.path == "/ws":
@@ -214,8 +315,8 @@ class Handler(BaseHTTPRequestHandler):
                 payload = json.dumps(
                     get_status_cached(), ensure_ascii=False).encode()
                 self.connection.sendall(ws_frame(payload))
-                # 리부트 진행 중엔 빠르게 푸시
-                time.sleep(1.5 if _reboot["active"] else 3)
+                # 리부트/QoS 빌드 진행 중엔 빠르게 푸시
+                time.sleep(1.5 if (_reboot["active"] or _qos["active"]) else 3)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
 
@@ -225,6 +326,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(409, '{"ok":false,"msg":"이미 리부트 진행 중"}')
                 return
             threading.Thread(target=do_reboot, daemon=True).start()
+            self._send(200, '{"ok":true}')
+        elif self.path == "/api/qos/build":
+            length = int(self.headers.get("Content-Length", 0))
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except json.JSONDecodeError:
+                body = {}
+            mode = body.get("mode")
+            if mode not in QOS_MODES:
+                self._send(400, json.dumps(
+                    {"ok": False, "msg": f"mode는 {list(QOS_MODES)} 중 하나"}))
+                return
+            if _qos["active"]:
+                self._send(409, '{"ok":false,"msg":"이미 빌드/측정 진행 중"}')
+                return
+            threading.Thread(target=do_qos_run, args=(mode,),
+                              daemon=True).start()
             self._send(200, '{"ok":true}')
         else:
             self._send(404, '{"error":"not found"}')

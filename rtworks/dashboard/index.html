@@ -69,6 +69,35 @@
     padding: 9px 18px; font: 600 14px system-ui; cursor: pointer;
   }
   button:disabled { opacity: .45; cursor: default; }
+
+  .qos-card { flex: none; }
+  .qos-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg label {
+    padding: 8px 16px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+    color: var(--ink-2); user-select: none;
+  }
+  .seg input { display: none; }
+  .seg input:checked + label { background: var(--ink); color: var(--bg); }
+  .qos-build-btn { background: var(--good); }
+  .qos-status { color: var(--ink-3); font-size: 13.5px; }
+  .qos-result {
+    margin-top: 14px; display: grid; grid-template-columns: repeat(6, 1fr);
+    gap: 10px;
+  }
+  @media (max-width: 780px) { .qos-result { grid-template-columns: repeat(3, 1fr); } }
+  .stat-tile {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; text-align: center;
+  }
+  .stat-tile .lbl { font-size: 11.5px; color: var(--ink-3); margin-bottom: 4px; }
+  .stat-tile .val { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stat-tile.max-tile {
+    grid-column: 1 / -1; margin-top: 2px; padding: 16px 12px;
+    background: var(--surface); border: 2px solid var(--critical);
+  }
+  .stat-tile.max-tile .lbl { color: var(--critical); font-weight: 650; font-size: 12.5px; }
+  .stat-tile.max-tile .val { font-size: 28px; color: var(--critical); }
 </style>
 </head>
 <body>
@@ -76,6 +105,7 @@
     <h1>robothands — micro-ROS 상태</h1>
     <span class="meta"><span class="conn" id="conn"></span><span id="updated">연결 중...</span></span>
     <span class="spacer"></span>
+    <a href="/report" style="color: var(--ink-2); font-size: 13px; text-decoration: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px;">📄 진행 보고서</a>
     <button id="rebootBtn" onclick="reboot()">⟳ stm32 보드 리부트</button>
   </header>
 
@@ -105,6 +135,22 @@
       <div class="kv"><b>마지막 수신</b><span id="sub-recv">—</span></div>
       <pre id="sub-log">subscriber 로그 대기...</pre>
     </div>
+  </div>
+
+  <div class="card qos-card" id="card-qos">
+    <h2><span class="dot"></span>QoS 빌드·측정 <span class="st">—</span></h2>
+    <div class="sub">stm32mp1 · FULL-RTT (콜드스타트→첫 pong) · 빌드타임에 QoS 모드 하나 선택 후 재빌드+측정</div>
+    <div class="qos-row">
+      <div class="seg" id="qosSeg">
+        <input type="radio" name="qosMode" id="qos-best_effort" value="best_effort" checked>
+        <label for="qos-best_effort">BEST_EFFORT</label>
+        <input type="radio" name="qosMode" id="qos-autoread" value="autoread">
+        <label for="qos-autoread">AUTOREAD</label>
+      </div>
+      <button class="qos-build-btn" id="qosBuildBtn" onclick="qosBuild()">▶ 빌드 &amp; 측정</button>
+      <span class="qos-status" id="qosStatus">대기 중</span>
+    </div>
+    <div class="qos-result" id="qosResult" style="display:none"></div>
   </div>
 
 <script>
@@ -163,6 +209,58 @@ function render(d) {
   else if (subUp && act.length)    setState('card-sub', 'ok', '동작 중');
   else if (subUp)                  setState('card-sub', 'warn', '활동 없음');
   else                             setState('card-sub', 'bad', '중지됨');
+
+  renderQos(d.qos, d.qos_latest);
+}
+
+const QOS_STAGE_LABEL = {
+  building: '빌드 중...', rebooting: '전원 재투입 중...',
+  booting: '보드 부팅 대기 중...', measuring: '측정 진행 중...',
+  done: '완료', failed: '실패',
+};
+
+function renderQos(qos, latest) {
+  qos = qos || {};
+  const active = !!qos.active;
+  $('qosBuildBtn').disabled = active;
+  document.querySelectorAll('#qosSeg input').forEach(el => el.disabled = active);
+  setState('card-qos',
+    qos.stage === 'failed' ? 'bad' : qos.stage === 'done' ? 'ok' : active ? 'warn' : 'warn',
+    qos.stage ? (QOS_STAGE_LABEL[qos.stage] || qos.stage) : '대기 중');
+  $('qosStatus').textContent = qos.detail
+    || (qos.error ? `오류: ${qos.error.slice(0, 200)}` : '대기 중');
+
+  // 결과 패널은 빌드 트리거 주체와 무관하게, UART에서 관측되는 가장 최근 STAT을
+  // 폴링 때마다 그대로 반영한다 (대시보드로 안 돌린 측정도 끝나면 바로 갱신됨).
+  const box = $('qosResult');
+  if (latest) {
+    const r = latest;
+    const tile = (lbl, val) => `<div class="stat-tile"><div class="lbl">${lbl}</div><div class="val">${val}</div></div>`;
+    box.innerHTML =
+      `<div class="stat-tile"><div class="lbl">모드</div><div class="val">${r.tag}</div></div>` +
+      tile('성공/시도', `${r.n}/${r.n_total}`) +
+      tile('avg', `${r.avg}µs`) +
+      tile('min', `${r.min}µs`) +
+      tile('p50', `${r.p50}µs`) +
+      tile('p90', `${r.p90}µs`) +
+      tile('p99', `${r.p99}µs`) +
+      (r.wire_rtt_p50 != null ? tile('wire-rtt p50', `${r.wire_rtt_p50}µs`) : '') +
+      `<div class="stat-tile max-tile"><div class="lbl">MAX (최종 결과 · 최악 지연)</div><div class="val">${r.max}µs</div></div>`;
+    box.style.display = 'grid';
+  } else {
+    box.style.display = 'none';
+  }
+}
+
+async function qosBuild() {
+  const mode = document.querySelector('input[name="qosMode"]:checked').value;
+  const label = mode === 'autoread' ? 'AUTOREAD' : 'BEST_EFFORT';
+  if (!confirm(`${label} 모드로 stm32mp1을 재빌드하고 전원을 재투입해 측정합니다.\n수 분 걸릴 수 있습니다. 진행할까요?`)) return;
+  $('qosBuildBtn').disabled = true;
+  await fetch('/api/qos/build', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode }),
+  });
 }
 
 let ws = null;
