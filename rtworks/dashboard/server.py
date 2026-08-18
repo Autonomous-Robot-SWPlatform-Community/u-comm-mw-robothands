@@ -75,14 +75,14 @@ def collect_status():
     def get_board():
         rc, out = sh(
             f"ssh -o ConnectTimeout=4 -o BatchMode=yes {BOARD} "
-            "\"docker ps -a --filter name=microros- "
+            "\"docker ps -a --filter name=microros- --filter name=rtworks- "
             "--format '{{.Names}}|{{.Status}}';"
             "echo ===AGENTLOG===;"
             "docker logs --tail 3000 microros-agent-pure 2>&1"
             " | grep -aE '(info|error|warn)[[:space:]]+[|]' | tail -30;"
             "echo ===SUBLOG===;"
             "docker logs --tail 30 \\$(docker ps --format '{{.Names}}' "
-            "| grep -E 'microros-(sub|ftl|echo)' | head -1) 2>&1;"
+            "| grep -E 'microros-(sub|ftl|echo)|rtworks-relay' | head -1) 2>&1;"
             "echo ===PORT===;"
             "netstat -ulpn 2>/dev/null | grep -w 8888 || echo NOLISTEN\"")
         if rc != 0:
@@ -110,7 +110,8 @@ def collect_status():
                              if "NOLISTEN" not in l),
             "log": agent_log[-30:],
         }
-        sub_name = next((n for n in ("microros-sub", "microros-ftl", "microros-echo")
+        sub_name = next((n for n in ("rtworks-relay", "microros-sub",
+                                      "microros-ftl", "microros-echo")
                          if n in containers), None)
         result["sub"] = {
             "container": (f"{sub_name}: {containers[sub_name]}" if sub_name
@@ -163,6 +164,7 @@ STAT1_RE = re.compile(
 STAT2_RE = re.compile(
     r"\[(BEST_EFFORT|AUTOREAD)-STAT\] first_pong p50=(\d+)us max=(\d+)us \| "
     r"wire-rtt p50=(\d+)us max=(\d+)us \| avg_pings=(\d+)")
+BOOT_RE = re.compile(r"\[micro-ROS\] QoS mode: (BEST_EFFORT|AUTOREAD)")
 
 
 def _find_qos_result(tag=None):
@@ -171,9 +173,18 @@ def _find_qos_result(tag=None):
     tag가 주어지면 그 태그만, None이면 (트리거 주체와 무관하게) 버퍼에 있는
     가장 최근 실행 결과를 반환한다 — 대시보드 밖에서(예: 시리얼 콘솔로 직접)
     실행된 측정도 다음 UART 폴링 때 그대로 반영하기 위함이다.
+
+    `board.sh clear`가 tmux 스크롤백까지 확실히 비우지 못하는 경우가 있어,
+    이전 부팅의 STAT 라인이 버퍼에 남아있을 수 있다 — 그래서 항상 가장 마지막
+    "QoS mode: ..." 부팅 마커 이후 구간에서만 찾는다(마커가 없으면 전체에서 찾음).
     """
     with _uart_lock:
         lines = list(_uart_hist)
+    boot_idx = 0
+    for i, line in enumerate(lines):
+        if BOOT_RE.search(line):
+            boot_idx = i
+    lines = lines[boot_idx:]
     r1 = r2 = None
     for line in lines:
         m = STAT1_RE.search(line)

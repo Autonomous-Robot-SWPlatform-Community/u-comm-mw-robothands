@@ -129,8 +129,8 @@
     </div>
 
     <div class="card" id="card-sub">
-      <h2><span class="dot"></span>micro-ROS Client ② <span class="st">—</span></h2>
-      <div class="sub">SRDK-II · docker microros-sub · /rtworks_ping subscriber</div>
+      <h2><span class="dot"></span>ROS 2 Relay <span class="st">—</span></h2>
+      <div class="sub">SRDK-II · docker rtworks-relay (평범한 ROS 2, rclpy) · rtworks_ping→pong</div>
       <div class="kv"><b>컨테이너</b><span id="sub-container">—</span></div>
       <div class="kv"><b>마지막 수신</b><span id="sub-recv">—</span></div>
       <pre id="sub-log">subscriber 로그 대기...</pre>
@@ -201,7 +201,7 @@ function render(d) {
 
   const sb = d.sub || {};
   $('sub-container').textContent = sb.container || d.board_error || '—';
-  const act = (sb.log || []).filter(l => /recv|pub #|FTL/.test(l));
+  const act = (sb.log || []).filter(l => /recv|pub #|FTL|relayed/.test(l));
   $('sub-recv').textContent = act.length ? act[act.length - 1] : '(없음)';
   setLog('sub-log', (sb.log || []).join('\n') || '(로그 없음)');
   const subUp = /: Up/.test(sb.container || '') || /^Up/.test(sb.container || '');

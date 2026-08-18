@@ -1,50 +1,16 @@
-# SRDK-II용 pure micro-ROS client (arm64) — /rtworks_ping subscriber + 테스트 publisher
+# SRDK-II용 평범한 ROS 2 client (arm64) — rtworks_ping subscriber + rtworks_pong publisher
 #
-# 무패치 stock micro-ROS Humble host 빌드 (micro_ros_setup create_firmware_ws.sh host).
-# 빌드:  docker build -t microros-client:pure .   (호스트에서 qemu-aarch64로 빌드)
-# 배포:  docker save microros-client:pure | ssh root@192.0.2.100 docker load
-FROM --platform=linux/arm64 ros:humble
+# micro-ROS/XRCE-DDS 클라이언트가 아니다. SRDK-II는 리소스 제약이 없는 Linux 보드라
+# micro-ROS Agent가 이미 stm32mp1 클라이언트의 토픽을 네이티브 DDS에 올려두는 것으로 충분하고,
+# 이 컨테이너는 그냥 표준 rclpy 노드(기본 rmw_fastrtps_cpp)로 그 DDS 그래프에 붙는다.
+#
+# 빌드:  docker build --platform linux/arm64 -t rtworks-client:pure .
+# 배포:  docker save rtworks-client:pure | ssh root@192.0.2.100 docker load
+FROM --platform=linux/arm64 ros:humble-ros-base
 
-ENV DEBIAN_FRONTEND=noninteractive
+COPY relay.py /relay.py
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3-pip python3-colcon-common-extensions python3-vcstool \
-    git cmake build-essential \
-    && rm -rf /var/lib/apt/lists/*
+ENV ROS_DOMAIN_ID=0
+ENV RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 
-WORKDIR /uros_ws
-
-RUN mkdir -p src && \
-    git clone -b humble https://github.com/micro-ROS/micro_ros_setup.git src/micro_ros_setup && \
-    apt-get update && \
-    rosdep update && \
-    rosdep install --from-paths src --ignore-src -y && \
-    . /opt/ros/humble/setup.sh && \
-    colcon build --packages-select micro_ros_setup && \
-    rm -rf /var/lib/apt/lists/*
-
-RUN apt-get update && \
-    . /opt/ros/humble/setup.sh && \
-    . install/local_setup.sh && \
-    ros2 run micro_ros_setup create_firmware_ws.sh host && \
-    rm -rf /var/lib/apt/lists/*
-
-RUN . /opt/ros/humble/setup.sh && \
-    . install/local_setup.sh && \
-    ros2 run micro_ros_setup build_firmware.sh
-
-# 커스텀 메시지 (원본: ../microros_client/msgs — deploy.sh build가 동기화)
-COPY msgs/ /uros_ws/src/
-COPY app/ /uros_ws/src/srdk2_client/
-
-RUN . /opt/ros/humble/setup.sh && \
-    . /uros_ws/install/local_setup.sh && \
-    colcon build --packages-select rtworks_msgs srdk2_client \
-        --cmake-args -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=ON
-
-ENV RMW_IMPLEMENTATION=rmw_microxrcedds
-COPY run_client.sh /run_client.sh
-RUN chmod +x /run_client.sh
-
-ENTRYPOINT ["/run_client.sh"]
-CMD ["subscriber", "127.0.0.1", "8888"]
+ENTRYPOINT ["/bin/bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 /relay.py"]
