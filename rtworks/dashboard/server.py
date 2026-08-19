@@ -6,7 +6,7 @@
   GET  /report      진행 보고서(STEP1~3 요약) 페이지
   GET  /api/status    전체 상태 JSON (3초 캐시)
   POST /api/reboot    sonoff 파워 사이클 (백그라운드)
-  POST /api/qos/build {"mode":"best_effort"|"autoread"} — QoS 모드 빌드→배포→측정 (백그라운드)
+  POST /api/qos/build {"mode": one of QOS_MODES} — QoS 모드 빌드→배포→측정 (백그라운드)
 """
 import base64
 import hashlib
@@ -24,7 +24,12 @@ BOARD_SH = "/home/swkim/robothands/.claude/skills/board-term/scripts/board.sh"
 BUILD_QOS_SH = "/home/swkim/robothands/rtworks2/scripts/build_qos.sh"
 HERE = Path(__file__).parent
 
-QOS_MODES = {"best_effort": "BEST_EFFORT", "autoread": "AUTOREAD"}
+QOS_MODES = {
+    "best_effort": "BEST_EFFORT",
+    "reliable": "RELIABLE",
+    "best_effort_autoread": "BEST_EFFORT_AUTOREAD",
+    "reliable_autoread": "RELIABLE_AUTOREAD",
+}
 QOS_MEASURE_TIMEOUT = 240  # 부팅 후 STAT 라인 등장까지 최대 대기(초)
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m|\r")
@@ -153,18 +158,19 @@ def do_reboot():
     _reboot.update(active=False, msg="")
 
 
-# QoS 빌드타임 선택(BEST_EFFORT / AUTOREAD) 빌드 → 배포 → 측정 파이프라인
+# QoS 빌드타임 선택(BEST_EFFORT / RELIABLE / BEST_EFFORT_AUTOREAD / RELIABLE_AUTOREAD)
+# 빌드 → 배포 → 측정 파이프라인
 _qos = {"active": False, "mode": None, "stage": "", "detail": "",
         "error": None, "result": None, "started": 0.0}
 _qos_lock = threading.Lock()
 
 STAT1_RE = re.compile(
-    r"\[(BEST_EFFORT|AUTOREAD)-STAT\] n=(\d+)/(\d+) total avg=(\d+)us "
+    r"\[(BEST_EFFORT_AUTOREAD|RELIABLE_AUTOREAD|BEST_EFFORT|RELIABLE)-STAT\] n=(\d+)/(\d+) total avg=(\d+)us "
     r"min=(\d+)us p50=(\d+)us p90=(\d+)us p99=(\d+)us max=(\d+)us")
 STAT2_RE = re.compile(
-    r"\[(BEST_EFFORT|AUTOREAD)-STAT\] first_pong p50=(\d+)us max=(\d+)us \| "
+    r"\[(BEST_EFFORT_AUTOREAD|RELIABLE_AUTOREAD|BEST_EFFORT|RELIABLE)-STAT\] first_pong p50=(\d+)us max=(\d+)us \| "
     r"wire-rtt p50=(\d+)us max=(\d+)us \| avg_pings=(\d+)")
-BOOT_RE = re.compile(r"\[micro-ROS\] QoS mode: (BEST_EFFORT|AUTOREAD)")
+BOOT_RE = re.compile(r"\[micro-ROS\] QoS mode: (BEST_EFFORT_AUTOREAD|RELIABLE_AUTOREAD|BEST_EFFORT|RELIABLE)")
 
 
 def _find_qos_result(tag=None):

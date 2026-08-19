@@ -74,8 +74,8 @@
   .qos-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .seg label {
-    padding: 8px 16px; font-size: 13.5px; font-weight: 600; cursor: pointer;
-    color: var(--ink-2); user-select: none;
+    padding: 8px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    color: var(--ink-2); user-select: none; white-space: nowrap;
   }
   .seg input { display: none; }
   .seg input:checked + label { background: var(--ink); color: var(--bg); }
@@ -144,8 +144,12 @@
       <div class="seg" id="qosSeg">
         <input type="radio" name="qosMode" id="qos-best_effort" value="best_effort" checked>
         <label for="qos-best_effort">BEST_EFFORT</label>
-        <input type="radio" name="qosMode" id="qos-autoread" value="autoread">
-        <label for="qos-autoread">AUTOREAD</label>
+        <input type="radio" name="qosMode" id="qos-reliable" value="reliable">
+        <label for="qos-reliable">RELIABLE</label>
+        <input type="radio" name="qosMode" id="qos-best_effort_autoread" value="best_effort_autoread">
+        <label for="qos-best_effort_autoread">BEST_EFFORT_AUTOREAD</label>
+        <input type="radio" name="qosMode" id="qos-reliable_autoread" value="reliable_autoread">
+        <label for="qos-reliable_autoread">RELIABLE_AUTOREAD</label>
       </div>
       <button class="qos-build-btn" id="qosBuildBtn" onclick="qosBuild()">▶ 빌드 &amp; 측정</button>
       <span class="qos-status" id="qosStatus">대기 중</span>
@@ -253,8 +257,9 @@ function renderQos(qos, latest) {
 }
 
 async function qosBuild() {
-  const mode = document.querySelector('input[name="qosMode"]:checked').value;
-  const label = mode === 'autoread' ? 'AUTOREAD' : 'BEST_EFFORT';
+  const checked = document.querySelector('input[name="qosMode"]:checked');
+  const mode = checked.value;
+  const label = checked.nextElementSibling.textContent;
   if (!confirm(`${label} 모드로 stm32mp1을 재빌드하고 전원을 재투입해 측정합니다.\n수 분 걸릴 수 있습니다. 진행할까요?`)) return;
   $('qosBuildBtn').disabled = true;
   await fetch('/api/qos/build', {
