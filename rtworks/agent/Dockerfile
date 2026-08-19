@@ -27,16 +27,20 @@ RUN git clone --depth 1 -b ${AGENT_VERSION} \
 
 WORKDIR /agent
 
-# ── AUTOREAD QoS 패치 시리즈 (STEP2) ──
+# ── AUTOREAD/RELIABLE QoS 패치 시리즈 (STEP2) ──
 # 0001: Fast-DDS에 <auto_read> reader QoS 정의+XML 파싱 (SuperBuild가 fastdds 클론 후 적용)
 # 0002: agent가 auto_read 플래그를 캡처하고 datareader 생성 즉시 자동 push
+# 0004: auto-read의 마지막 hop 스트림을 reader의 실제 reliability(BEST_EFFORT/RELIABLE)에 따라 선택
+#       (0002가 항상 BEST_EFFORT로 고정했던 것을 리더 QoS 기준으로 분리)
 COPY patches/0001-fastdds-autoread-qos.patch /tmp/p1.patch
 COPY patches/0003-fastdds-edp-initial-acknack.patch /tmp/p3.patch
 COPY patches/0002-agent-autoread.patch /tmp/0002-agent-autoread.patch
+COPY patches/0004-agent-reliable-autoread.patch /tmp/0004-agent-reliable-autoread.patch
 # SuperBuild PATCH_COMMAND는 파일 하나만 참조 → fastdds 패치들을 결합
 RUN cat /tmp/p1.patch /tmp/p3.patch > /tmp/fastdds-auto-read.patch && \
     patch -p1 < /tmp/0002-agent-autoread.patch && \
-    echo "agent autoread patch applied"
+    patch -p1 < /tmp/0004-agent-reliable-autoread.patch && \
+    echo "agent autoread+reliable patches applied"
 
 # Fast-DDS의 2.12.x 브랜치가 upstream에서 삭제되어 동일 시점의 릴리스 태그로 핀 (동작 변경 없음)
 RUN sed -i 's/set(_fastdds_tag 2\.12\.x)/set(_fastdds_tag v2.12.2)/' CMakeLists.txt
