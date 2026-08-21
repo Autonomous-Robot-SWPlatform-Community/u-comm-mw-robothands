@@ -14,7 +14,7 @@ class PingPongRelay(Node):
         super().__init__("rtworks_ping_pong_relay")
         # pong 퍼블리셔는 RELIABLE로 둔다: DDS 매칭 규칙상 RELIABLE reader는 RELIABLE
         # writer가 있어야 매칭되지만, RELIABLE writer는 BEST_EFFORT reader와도 호환되므로
-        # 이 writer 하나로 4가지 QoS 모드(BEST_EFFORT/RELIABLE x AUTOREAD 여부)를 전부 커버한다.
+        # 이 writer 하나로 4가지 QoS 모드(BEST_EFFORT/RELIABLE x ASYNC 여부)를 전부 커버한다.
         pub_qos = QoSProfile(
             reliability=ReliabilityPolicy.RELIABLE,
             history=HistoryPolicy.KEEP_LAST,

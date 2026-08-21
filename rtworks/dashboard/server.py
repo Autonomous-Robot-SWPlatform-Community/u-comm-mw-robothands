@@ -27,10 +27,11 @@ HERE = Path(__file__).parent
 QOS_MODES = {
     "best_effort": "BEST_EFFORT",
     "reliable": "RELIABLE",
-    "best_effort_autoread": "BEST_EFFORT_AUTOREAD",
-    "reliable_autoread": "RELIABLE_AUTOREAD",
+    "best_effort_async": "BEST_EFFORT_ASYNC",
+    "reliable_async": "RELIABLE_ASYNC",
 }
 QOS_MEASURE_TIMEOUT = 240  # 부팅 후 STAT 라인 등장까지 최대 대기(초)
+QOS_MIN_MEASURE_SECONDS = 40  # 리부트 후 이보다 일찍 "찾은" 결과는 stale로 간주(150회는 물리적으로 이보다 오래 걸림)
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m|\r")
 
@@ -158,38 +159,49 @@ def do_reboot():
     _reboot.update(active=False, msg="")
 
 
-# QoS 빌드타임 선택(BEST_EFFORT / RELIABLE / BEST_EFFORT_AUTOREAD / RELIABLE_AUTOREAD)
+# QoS 빌드타임 선택(BEST_EFFORT / RELIABLE / BEST_EFFORT_ASYNC / RELIABLE_ASYNC)
 # 빌드 → 배포 → 측정 파이프라인
 _qos = {"active": False, "mode": None, "stage": "", "detail": "",
         "error": None, "result": None, "started": 0.0}
 _qos_lock = threading.Lock()
 
 STAT1_RE = re.compile(
-    r"\[(BEST_EFFORT_AUTOREAD|RELIABLE_AUTOREAD|BEST_EFFORT|RELIABLE)-STAT\] n=(\d+)/(\d+) total avg=(\d+)us "
+    r"\[(BEST_EFFORT_ASYNC|RELIABLE_ASYNC|BEST_EFFORT|RELIABLE)-STAT\] n=(\d+)/(\d+) total avg=(\d+)us "
     r"min=(\d+)us p50=(\d+)us p90=(\d+)us p99=(\d+)us max=(\d+)us")
 STAT2_RE = re.compile(
-    r"\[(BEST_EFFORT_AUTOREAD|RELIABLE_AUTOREAD|BEST_EFFORT|RELIABLE)-STAT\] first_pong p50=(\d+)us max=(\d+)us \| "
+    r"\[(BEST_EFFORT_ASYNC|RELIABLE_ASYNC|BEST_EFFORT|RELIABLE)-STAT\] first_pong p50=(\d+)us max=(\d+)us \| "
     r"wire-rtt p50=(\d+)us max=(\d+)us \| avg_pings=(\d+)")
-BOOT_RE = re.compile(r"\[micro-ROS\] QoS mode: (BEST_EFFORT_AUTOREAD|RELIABLE_AUTOREAD|BEST_EFFORT|RELIABLE)")
+BOOT_RE = re.compile(r"\[micro-ROS\] QoS mode: (BEST_EFFORT_ASYNC|RELIABLE_ASYNC|BEST_EFFORT|RELIABLE)")
 
 
-def _find_qos_result(tag=None):
+def _find_qos_result(tag=None, require_boot_marker=False):
     """_uart_hist 전체에서 가장 최근 STAT 두 줄을 찾아 결과 dict으로 합친다.
 
     tag가 주어지면 그 태그만, None이면 (트리거 주체와 무관하게) 버퍼에 있는
     가장 최근 실행 결과를 반환한다 — 대시보드 밖에서(예: 시리얼 콘솔로 직접)
     실행된 측정도 다음 UART 폴링 때 그대로 반영하기 위함이다.
 
-    `board.sh clear`가 tmux 스크롤백까지 확실히 비우지 못하는 경우가 있어,
-    이전 부팅의 STAT 라인이 버퍼에 남아있을 수 있다 — 그래서 항상 가장 마지막
-    "QoS mode: ..." 부팅 마커 이후 구간에서만 찾는다(마커가 없으면 전체에서 찾음).
+    `board.sh clear`(tmux clear-history)는 tmux 스크롤백만 비우고 minicom이
+    현재 화면에 그리고 있는 내용(마지막 부팅의 STAT 텍스트)은 못 지운다 — 그래서
+    새 부팅의 배너/출력이 아직 하나도 안 찍힌 시점에 폴링하면, 화면에 남아있는
+    "이전 부팅의" STAT 라인이 그대로 다시 잡힐 수 있다. 그래서 항상 가장 마지막
+    "QoS mode: ..." 부팅 마커 이후 구간에서만 찾는다.
+
+    `require_boot_marker=True`이면 그 마커가 아예 없을 때 "전체에서 찾기"로
+    폴백하지 않고 None을 반환한다 — 방금 리부트를 요청한 do_qos_run처럼 "이번
+    부팅의 새 결과인지 확실할 때만 인정"해야 하는 호출자용. 기본값(False)은
+    qos_latest처럼 "버퍼에 뭐가 있든 최선을 다해 최신값을 보여주는" 표시용이다.
     """
     with _uart_lock:
         lines = list(_uart_hist)
-    boot_idx = 0
+    boot_idx = None
     for i, line in enumerate(lines):
         if BOOT_RE.search(line):
             boot_idx = i
+    if boot_idx is None:
+        if require_boot_marker:
+            return None
+        boot_idx = 0
     lines = lines[boot_idx:]
     r1 = r2 = None
     for line in lines:
@@ -236,6 +248,7 @@ def do_qos_run(mode):
         _qos.update(active=False, stage="failed",
                      detail="전원 재투입 실패", error=out)
         return
+    reboot_issued_at = time.time()
 
     _qos.update(stage="booting", detail="보드 부팅 대기 중...")
     time.sleep(15)
@@ -246,9 +259,14 @@ def do_qos_run(mode):
     result = None
     while time.time() < deadline:
         get_status_cached()  # _uart_hist 갱신 보장(웹소켓 클라이언트 없어도 진행)
-        result = _find_qos_result(tag)
-        if result:
-            break
+        # minicom 화면에 이전 부팅의 STAT 텍스트가 남아있으면 boot marker
+        # 요구만으로는 못 걸러낼 수 있다(그 잔상 안에 이전 마커도 같이 있으므로).
+        # 150회 측정은 물리적으로 최소 QOS_MIN_MEASURE_SECONDS 이상 걸리므로,
+        # 리부트 후 그보다 일찍 "찾은" 결과는 무조건 stale로 보고 버린다.
+        if time.time() - reboot_issued_at >= QOS_MIN_MEASURE_SECONDS:
+            result = _find_qos_result(tag, require_boot_marker=True)
+            if result:
+                break
         time.sleep(3)
 
     if result:
