@@ -7,7 +7,7 @@ index a601275..107c383 100644
  
  // Default configuration values for EDP entities.
 -static const Duration_t edp_heartbeat_period{1, 0}; // 1 second
-+static const Duration_t edp_heartbeat_period{0, 50 * 1000 * 1000}; // robothands: 1s -> 50ms (lost-initial-EDP recovery bound)
++static const Duration_t edp_heartbeat_period{0, 50 * 1000 * 1000}; // robothands: 1s -> 50ms (lost-initial-EDP recovery bound) — 40ms 시도는 1.8s급 아웃라이어 의심으로 원복
  static const Duration_t edp_nack_response_delay{0, 100 * 1000 }; // 100 milliseconds
  static const Duration_t edp_nack_supression_duration{0, 10 * 1000}; // 10 milliseconds
  static const Duration_t edp_heartbeat_response_delay{0, 10 * 1000}; // 10 milliseconds
@@ -34,3 +34,16 @@ index a601275..107c383 100644
  }
  
  bool EDPSimple::createSEDPEndpoints()
+diff --git a/include/fastdds/rtps/attributes/ReaderAttributes.h b/include/fastdds/rtps/attributes/ReaderAttributes.h
+index d7431f0..468fb9a 100644
+--- a/include/fastdds/rtps/attributes/ReaderAttributes.h
++++ b/include/fastdds/rtps/attributes/ReaderAttributes.h
+@@ -42,7 +42,7 @@ public:
+ 
+     ReaderTimes()
+     {
+-        initialAcknackDelay.nanosec = 70 * 1000 * 1000;
++        initialAcknackDelay.nanosec = 45 * 1000 * 1000;  // robothands: 70ms -> 45ms default (matches EDP override budget). See 0003 header comment.
+         heartbeatResponseDelay.nanosec = 5 * 1000 * 1000;
+     }
+ 

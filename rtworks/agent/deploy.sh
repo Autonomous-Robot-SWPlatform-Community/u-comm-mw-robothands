@@ -13,7 +13,7 @@ set -euo pipefail
 BOARD="${BOARD:-root@192.0.2.100}"
 IMAGE="${IMAGE:-microros-agent:autoread}"
 PORT="${PORT:-8888}"
-NAME="${NAME:-microros-agent}"
+NAME="${NAME:-microros-agent-pure}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 build()  { docker build -t "$IMAGE" "$HERE"; }
