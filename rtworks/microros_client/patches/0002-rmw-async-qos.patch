@@ -1,19 +1,19 @@
-Subject: [PATCH] qos: independent reliability x autoread axes (4 modes)
+Subject: [PATCH] qos: independent reliability x async axes (4 modes)
 
-Design (B안): rmw_qos_profile_t grows a trailing `bool autoread;` field
+Design (B안): rmw_qos_profile_t grows a trailing `bool async;` field
 instead of overloading `reliability` with a fake sentinel value
-(RMW_UXRCE_QOS_RELIABILITY_AUTOREAD_EFFORT == 0x20, now removed). The old
-sentinel forced AUTOREAD to always wire as BEST_EFFORT, so RELIABLE+AUTOREAD
-could not be expressed. With reliability and autoread as separate fields,
-all 4 modes are representable: BEST_EFFORT, RELIABLE, BEST_EFFORT_AUTOREAD,
-RELIABLE_AUTOREAD.
+(RMW_UXRCE_QOS_RELIABILITY_ASYNC_EFFORT == 0x20, now removed). The old
+sentinel forced ASYNC to always wire as BEST_EFFORT, so RELIABLE+ASYNC
+could not be expressed. With reliability and async as separate fields,
+all 4 modes are representable: BEST_EFFORT, RELIABLE, BEST_EFFORT_ASYNC,
+RELIABLE_ASYNC.
 
-This patch supersedes the previous AUTOREAD_EFFORT-sentinel version of
+This patch supersedes the previous ASYNC_EFFORT-sentinel version of
 itself (same file name, rewritten content — applies on top of
 0001-rmw-microxrcedds-xml-creation-mode.patch, before
 0003-participant-fast-announcements.patch).
 
-- ros2/rmw/rmw/include/rmw/types.h: `bool autoread;` appended at the very
+- ros2/rmw/rmw/include/rmw/types.h: `bool async;` appended at the very
   end of rmw_qos_profile_t. Must stay at the end — every vendor default
   profile in rmw/qos_profiles.h is positional-initialized with 9 fields, so
   the unlisted trailing field defaults to false per C aggregate-init rules
@@ -21,21 +21,21 @@ itself (same file name, rewritten content — applies on top of
 - uros/rmw_microxrcedds/rmw_microxrcedds_c/src/utils.c
   (build_datareader_xml): wire <reliability><kind> now comes straight from
   qos_policies->reliability (BEST_EFFORT vs RELIABLE, independent of
-  autoread); the <auto_read> tag is inserted separately based on
-  qos_policies->autoread. convert_qos_profile (used by the bin/refs path)
-  is untouched — it never had an AUTOREAD_EFFORT special case to remove, the
+  async); the <async> tag is inserted separately based on
+  qos_policies->async. convert_qos_profile (used by the bin/refs path)
+  is untouched — it never had an ASYNC_EFFORT special case to remove, the
   sentinel only ever affected the xml path.
 - uros/rmw_microxrcedds/rmw_microxrcedds_c/src/rmw_subscription.c:
-  rmw_create_subscription reads `qos_policies->autoread` directly (still
+  rmw_create_subscription reads `qos_policies->async` directly (still
   gated by #ifdef RMW_UXRCE_USE_XML — bin/refs modes keep forcing
-  autoread=false, no XML channel to carry the tag) instead of comparing
+  async=false, no XML channel to carry the tag) instead of comparing
   reliability against the old sentinel. The RELIABLE vs BEST_EFFORT stream
-  selection for the (non-autoread) READ_DATA request is unchanged.
+  selection for the (non-async) READ_DATA request is unchanged.
 - rmw_microxrcedds_c/include/rmw_microros/qos.h (the file that defined
-  RMW_UXRCE_QOS_RELIABILITY_AUTOREAD_EFFORT) and the corresponding include
+  RMW_UXRCE_QOS_RELIABILITY_ASYNC_EFFORT) and the corresponding include
   line in rmw_microros.h are gone — nothing in this patch touches them
   anymore, so they simply stay at their 0001-baseline state (no qos.h file,
-  no include). Use rmw_qos_profile_t.autoread instead of any sentinel.
+  no include). Use rmw_qos_profile_t.async instead of any sentinel.
 
 ---
 diff --git a/ros2/rmw/rmw/include/rmw/types.h b/ros2/rmw/rmw/include/rmw/types.h
@@ -51,10 +51,10 @@ index 2dd3153..6efe9d9 100644
 +  /**
 +   * Independent of `reliability` (which stays a normal BEST_EFFORT/RELIABLE
 +   * wire QoS). When true and RMW_UXRCE_CREATION_MODE=xml, the datareader XML
-+   * carries an <auto_read> tag so the Agent pushes data as soon as it
++   * carries an <async> tag so the Agent pushes data as soon as it
 +   * arrives instead of waiting for a client READ_DATA request (removes one
 +   * client<->agent round trip on the subscription data path). Requires an
-+   * Agent built with the autoread patch series (agent/patches/). In bin/refs
++   * Agent built with the async patch series (agent/patches/). In bin/refs
 +   * creation modes this field has no effect (no XML channel to carry it) and
 +   * is treated as false.
 +   *
@@ -64,7 +64,7 @@ index 2dd3153..6efe9d9 100644
 +   * false/0 per C initialization rules and none of those defaults break.
 +   * Do not insert new fields anywhere but the end.
 +   */
-+  bool autoread;
++  bool async;
  } rmw_qos_profile_t;
 
  /// ROS graph ID of the topic
@@ -91,17 +91,17 @@ index d6dbed8..89a2287 100644
 -      &custom_node->context->session,
 -      *custom_node->context->creation_stream, custom_subscription->datareader_id,
 -      data_request_stream_id, &delivery_control);
-+    // autoread (xml 모드 전용): agent가 datareader 생성 즉시 자동 push하도록 설정된
++    // async (xml 모드 전용): agent가 datareader 생성 즉시 자동 push하도록 설정된
 +    // 경우 READ_DATA 요청을 보내지 않는다. reliability와는 독립된 축
-+    // (rmw_qos_profile_t.autoread) — bin/refs 모드에서는 태그 전달이 불가해
++    // (rmw_qos_profile_t.async) — bin/refs 모드에서는 태그 전달이 불가해
 +    // 항상 false로 폴백한다.
 +#ifdef RMW_UXRCE_USE_XML
-+    bool autoread = qos_policies->autoread;
++    bool async = qos_policies->async;
 +#else
-+    bool autoread = false;
++    bool async = false;
 +#endif /* ifdef RMW_UXRCE_USE_XML */
 +
-+    if (!autoread) {
++    if (!async) {
 +      uxrDeliveryControl delivery_control;
 +      delivery_control.max_samples = UXR_MAX_SAMPLES_UNLIMITED;
 +      delivery_control.min_pace_period = 0;
@@ -130,9 +130,9 @@ index 0fba32f..27146d5 100644
    char xml[],
    size_t buffer_size)
  {
-+  // reliability(BEST_EFFORT/RELIABLE)와 autoread(bool)는 완전히 독립된 두 축이다:
-+  // wire QoS는 qos_policies->reliability 그대로, <auto_read> 태그 삽입 여부만
-+  // qos_policies->autoread로 별도 결정한다. build_xml과 인자 순서가 달라 자체
++  // reliability(BEST_EFFORT/RELIABLE)와 async(bool)는 완전히 독립된 두 축이다:
++  // wire QoS는 qos_policies->reliability 그대로, <async> 태그 삽입 여부만
++  // qos_policies->async로 별도 결정한다. build_xml과 인자 순서가 달라 자체
 +  // snprintf를 사용한다.
    static const char format[] =
      "<dds>"
@@ -150,7 +150,7 @@ index 0fba32f..27146d5 100644
      "</dds>";
 
 -  return build_xml(format, topic_name, members, qos_policies, xml, buffer_size);
-+  bool autoread = qos_policies->autoread;
++  bool async = qos_policies->async;
 +
 +  int ret = 0;
 +  static char type_name_buffer[RMW_UXRCE_TYPE_NAME_MAX_LENGTH];
@@ -181,7 +181,7 @@ index 0fba32f..27146d5 100644
 +      "BEST_EFFORT" : "RELIABLE",
 +      (qos_policies->durability == RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL) ?
 +      "TRANSIENT_LOCAL" : "VOLATILE",
-+      autoread ? "<auto_read><kind>AUTO_READ_ENABLED</kind></auto_read>" : "",
++      async ? "<async><kind>ASYNC_ENABLED</kind></async>" : "",
 +      full_topic_name,
 +      type_name_buffer,
 +      (qos_policies->history == RMW_QOS_POLICY_HISTORY_KEEP_ALL) ?
