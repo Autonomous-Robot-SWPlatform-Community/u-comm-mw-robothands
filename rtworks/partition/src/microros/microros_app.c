@@ -22,35 +22,35 @@
  *   세션 수립 → participant 등록 → ping publisher + pong subscription 생성
  *   → /rtworks_ping(t1) 을 10ms 주기로 발행 (매칭 전 유실 대비 반복 송신)
  *   → SRDK-II echo가 /rtworks_pong 으로 반사 → 첫 pong 수신까지.
- * 변형: pong 구독 QoS의 reliability(BEST_EFFORT/RELIABLE)와 autoread(bool)는
+ * 변형: pong 구독 QoS의 reliability(BEST_EFFORT/RELIABLE)와 async(bool)는
  * 독립된 두 축 — 4가지 모드:
- *   0 BEST_EFFORT          — 일반: client가 READ_DATA 요청, wire BEST_EFFORT
- *   1 RELIABLE             — 일반: client가 READ_DATA 요청, wire RELIABLE
- *   2 BEST_EFFORT_AUTOREAD — agent 자동 push, wire BEST_EFFORT
- *   3 RELIABLE_AUTOREAD    — agent 자동 push, wire RELIABLE
+ *   0 BEST_EFFORT       — 일반: client가 READ_DATA 요청, wire BEST_EFFORT
+ *   1 RELIABLE          — 일반: client가 READ_DATA 요청, wire RELIABLE
+ *   2 BEST_EFFORT_ASYNC — agent 자동 push, wire BEST_EFFORT
+ *   3 RELIABLE_ASYNC    — agent 자동 push, wire RELIABLE
  * 기록: session/node/ent(엔티티 생성)/first_pong(엔티티완료→첫pong)/total,
  *       rtt(성공 ping의 실제 왕복 = 수신시각 − pong 페이로드의 t1), pings(송신 수) */
 
 #ifndef MICROROS_QOS_MODE
-#define MICROROS_QOS_MODE 0  // 0=BEST_EFFORT 1=RELIABLE 2=BEST_EFFORT_AUTOREAD 3=RELIABLE_AUTOREAD
+#define MICROROS_QOS_MODE 0  // 0=BEST_EFFORT 1=RELIABLE 2=BEST_EFFORT_ASYNC 3=RELIABLE_ASYNC
 #endif
 
 #if MICROROS_QOS_MODE == 0
 #define QOS_MODE_NAME "BEST_EFFORT"
 #define QOS_MODE_REL  RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT
-#define QOS_MODE_AUTOREAD false
+#define QOS_MODE_ASYNC false
 #elif MICROROS_QOS_MODE == 1
 #define QOS_MODE_NAME "RELIABLE"
 #define QOS_MODE_REL  RMW_QOS_POLICY_RELIABILITY_RELIABLE
-#define QOS_MODE_AUTOREAD false
+#define QOS_MODE_ASYNC false
 #elif MICROROS_QOS_MODE == 2
-#define QOS_MODE_NAME "BEST_EFFORT_AUTOREAD"
+#define QOS_MODE_NAME "BEST_EFFORT_ASYNC"
 #define QOS_MODE_REL  RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT
-#define QOS_MODE_AUTOREAD true
+#define QOS_MODE_ASYNC true
 #elif MICROROS_QOS_MODE == 3
-#define QOS_MODE_NAME "RELIABLE_AUTOREAD"
+#define QOS_MODE_NAME "RELIABLE_ASYNC"
 #define QOS_MODE_REL  RMW_QOS_POLICY_RELIABILITY_RELIABLE
-#define QOS_MODE_AUTOREAD true
+#define QOS_MODE_ASYNC true
 #else
 #error "MICROROS_QOS_MODE must be 0..3"
 #endif
@@ -105,7 +105,7 @@ static int cmp_i64(const void *a, const void *b) {
 /* 완전 콜드스타트 왕복 1회. 성공 0, 실패 시 단계번호. */
 static int rtt_full_once(rcutils_allocator_t *alloc, int iter,
                          rmw_qos_reliability_policy_t pong_rel,
-                         bool pong_autoread,
+                         bool pong_async,
                          int64_t *o_session, int64_t *o_node, int64_t *o_ent,
                          int64_t *o_first, int64_t *o_rtt, int *o_pings) {
   rcl_init_options_t init_options = rcl_get_zero_initialized_init_options();
@@ -131,7 +131,7 @@ static int rtt_full_once(rcutils_allocator_t *alloc, int iter,
 
   rmw_qos_profile_t sub_qos = pub_qos;
   sub_qos.reliability = pong_rel;
-  sub_qos.autoread = pong_autoread;
+  sub_qos.async = pong_async;
 
   int64_t k0 = now_ns();
 
@@ -202,7 +202,7 @@ out:
 }
 
 static void run_rtt_variant(const char *tag, rmw_qos_reliability_policy_t rel,
-                            bool autoread,
+                            bool async,
                             rcutils_allocator_t *alloc,
                             RETURN_CODE_TYPE *a653_ret) {
   static int64_t s_total[RTT_ITERS], s_first[RTT_ITERS], s_rtt[RTT_ITERS];
@@ -212,7 +212,7 @@ static void run_rtt_variant(const char *tag, rmw_qos_reliability_policy_t rel,
   for (int iter = 1; iter <= RTT_ITERS; iter++) {
     int64_t v_s = 0, v_n = 0, v_e = 0, v_f = 0, v_r = 0;
     int v_p = 0;
-    if (rtt_full_once(alloc, iter, rel, autoread, &v_s, &v_n, &v_e, &v_f, &v_r,
+    if (rtt_full_once(alloc, iter, rel, async, &v_s, &v_n, &v_e, &v_f, &v_r,
                       &v_p) == 0) {
       s_total[ok] = v_s + v_n + v_e + v_f;
       s_first[ok] = v_f;
@@ -265,7 +265,7 @@ void microros_app_process(void) {
   RETURN_CODE_TYPE a653_ret = NO_ERROR;
 
   printf("[micro-ROS] pong sub %s x%d\n", QOS_MODE_NAME, RTT_ITERS);
-  run_rtt_variant(QOS_MODE_NAME, QOS_MODE_REL, QOS_MODE_AUTOREAD, &allocator,
+  run_rtt_variant(QOS_MODE_NAME, QOS_MODE_REL, QOS_MODE_ASYNC, &allocator,
                   &a653_ret);
 
   printf("[micro-ROS] FULL-RTT done\n");
