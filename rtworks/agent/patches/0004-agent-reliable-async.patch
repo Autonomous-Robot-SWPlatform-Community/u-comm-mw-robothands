@@ -5,10 +5,10 @@ index 799f757..1754d12 100644
 @@ -193,6 +193,19 @@ public:
          return false;
      }
- 
+
 +    /**
 +     * @brief micro-ROS extension: reports whether the given DataReader's QoS reliability
-+     *        is RELIABLE. Used to pick the last-hop stream for auto-read (and other
++     *        is RELIABLE. Used to pick the last-hop stream for async (and other
 +     *        Agent-initiated) READ_DATA replies so it matches the reader's actual QoS
 +     *        instead of being hardcoded to best-effort. Defaults to false (best-effort)
 +     *        so that middlewares that do not support it keep the previous behaviour.
@@ -20,16 +20,16 @@ index 799f757..1754d12 100644
 +    }
 +
      virtual bool delete_requester(uint16_t requester_id) = 0;
- 
+
      virtual bool delete_replier(uint16_t replier_id) = 0;
 diff --git a/include/uxr/agent/middleware/fastdds/FastDDSEntities.hpp b/include/uxr/agent/middleware/fastdds/FastDDSEntities.hpp
 index b5da8dd..225ed41 100644
 --- a/include/uxr/agent/middleware/fastdds/FastDDSEntities.hpp
 +++ b/include/uxr/agent/middleware/fastdds/FastDDSEntities.hpp
 @@ -315,12 +315,17 @@ public:
-     //! micro-ROS extension: whether this reader's QoS requests Agent auto-read.
-     bool auto_read() const { return auto_read_; }
- 
+     //! micro-ROS extension: whether this reader's QoS requests Agent async push.
+     bool async() const { return async_; }
+
 +    //! micro-ROS extension: whether this reader's QoS reliability is RELIABLE.
 +    bool reliable() const { return reliable_; }
 +
@@ -37,25 +37,25 @@ index b5da8dd..225ed41 100644
      std::shared_ptr<FastDDSSubscriber> subscriber_;
      std::shared_ptr<FastDDSTopic> topic_;
      fastdds::dds::DataReader* ptr_;
-     //! Set from the reader QoS (<auto_read>) at creation time.
-     bool auto_read_{false};
+     //! Set from the reader QoS (<async>) at creation time.
+     bool async_{false};
 +    //! Set from the reader QoS (m_reliability.kind) at creation time.
 +    bool reliable_{false};
  };
- 
+
  /**********************************************************************************************************************
 diff --git a/include/uxr/agent/middleware/fastdds/FastDDSMiddleware.hpp b/include/uxr/agent/middleware/fastdds/FastDDSMiddleware.hpp
 index 2a20cd3..f506be7 100644
 --- a/include/uxr/agent/middleware/fastdds/FastDDSMiddleware.hpp
 +++ b/include/uxr/agent/middleware/fastdds/FastDDSMiddleware.hpp
 @@ -164,6 +164,8 @@ public:
- 
-     bool datareader_auto_read_enabled(uint16_t datareader_id) override;
- 
+
+     bool datareader_async_enabled(uint16_t datareader_id) override;
+
 +    bool datareader_reliable(uint16_t datareader_id) override;
 +
      bool delete_requester(uint16_t requester_id) override;
- 
+
      bool delete_replier(uint16_t replier_id) override;
 diff --git a/src/cpp/middleware/fastdds/FastDDSEntities.cpp b/src/cpp/middleware/fastdds/FastDDSEntities.cpp
 index baef4a8..519f084 100644
@@ -63,20 +63,20 @@ index baef4a8..519f084 100644
 +++ b/src/cpp/middleware/fastdds/FastDDSEntities.cpp
 @@ -1007,6 +1007,9 @@ bool FastDDSDataReader::create_by_ref(const std::string& ref)
          {
-             // micro-ROS extension: honor the <auto_read> reader QoS from the profile.
-             auto_read_ = (fastdds::dds::AUTO_READ_ENABLED_QOS == attrs.qos.m_autoRead.kind);
+             // micro-ROS extension: honor the <async> reader QoS from the profile.
+             async_ = (fastdds::dds::ASYNC_ENABLED_QOS == attrs.qos.m_async.kind);
 +            // micro-ROS extension: capture the reader's actual reliability QoS so the Agent
-+            // can pick the matching last-hop stream for auto-read replies.
++            // can pick the matching last-hop stream for async replies.
 +            reliable_ = (fastdds::dds::RELIABLE_RELIABILITY_QOS == attrs.qos.m_reliability.kind);
              topic_ = subscriber_->get_participant()->find_local_topic(attrs.topic.topicName.c_str());
              if(topic_){
                  fastdds::dds::DataReaderQos qos;
 @@ -1029,6 +1032,9 @@ bool FastDDSDataReader::create_by_xml(const std::string& xml)
          {
-             // micro-ROS extension: honor the <auto_read> reader QoS from the XML.
-             auto_read_ = (fastdds::dds::AUTO_READ_ENABLED_QOS == attrs.qos.m_autoRead.kind);
+             // micro-ROS extension: honor the <async> reader QoS from the XML.
+             async_ = (fastdds::dds::ASYNC_ENABLED_QOS == attrs.qos.m_async.kind);
 +            // micro-ROS extension: capture the reader's actual reliability QoS so the Agent
-+            // can pick the matching last-hop stream for auto-read replies.
++            // can pick the matching last-hop stream for async replies.
 +            reliable_ = (fastdds::dds::RELIABLE_RELIABILITY_QOS == attrs.qos.m_reliability.kind);
              topic_ = subscriber_->get_participant()->find_local_topic(attrs.topic.topicName.c_str());
              if(topic_){
@@ -85,10 +85,10 @@ diff --git a/src/cpp/middleware/fastdds/FastDDSMiddleware.cpp b/src/cpp/middlewa
 index 9f48975..00e07bc 100644
 --- a/src/cpp/middleware/fastdds/FastDDSMiddleware.cpp
 +++ b/src/cpp/middleware/fastdds/FastDDSMiddleware.cpp
-@@ -856,6 +856,18 @@ bool FastDDSMiddleware::datareader_auto_read_enabled(
+@@ -856,6 +856,18 @@ bool FastDDSMiddleware::datareader_async_enabled(
      return false;
  }
- 
+
 +bool FastDDSMiddleware::datareader_reliable(
 +        uint16_t datareader_id)
 +{
@@ -109,43 +109,45 @@ index af46437..2f2ba9f 100644
 --- a/src/cpp/processor/Processor.cpp
 +++ b/src/cpp/processor/Processor.cpp
 @@ -358,15 +358,21 @@ bool Processor<EndPoint>::process_create_submessage(
- 
-         // AUTO-READ (micro-ROS extension): auto-start reading only when the DataReader's
-         // QoS (<auto_read>) opts in. Readers without the QoS keep standard READ_DATA behaviour.
-+        const uint16_t auto_read_reader_id = conversion::objectid_to_raw(create_payload.object_id());
+
+         // ASYNC (micro-ROS extension): auto-start reading only when the DataReader's
+         // QoS (<async>) opts in. Readers without the QoS keep standard READ_DATA behaviour.
++        const uint16_t async_reader_id = conversion::objectid_to_raw(create_payload.object_id());
          if (dds::xrce::STATUS_OK == status_payload.result().status() &&
              (create_payload.object_id().at(1) & 0x0F) == dds::xrce::OBJK_DATAREADER &&
--            client.get_middleware().datareader_auto_read_enabled(
+-            client.get_middleware().datareader_async_enabled(
 -                conversion::objectid_to_raw(create_payload.object_id())))
-+            client.get_middleware().datareader_auto_read_enabled(auto_read_reader_id))
++            client.get_middleware().datareader_async_enabled(async_reader_id))
          {
              auto reader_object = std::dynamic_pointer_cast<DataReader>(
                  client.get_object(create_payload.object_id()));
              if (reader_object)
              {
-+                // micro-ROS extension: pick the last-hop stream for the auto-read reply
++                // micro-ROS extension: pick the last-hop stream for the async reply
 +                // according to the reader's own reliability QoS instead of hardcoding
 +                // best-effort, so RELIABLE readers keep getting a reliable delivery.
-+                const dds::xrce::StreamId auto_read_stream_id =
-+                    client.get_middleware().datareader_reliable(auto_read_reader_id) ?
++                const dds::xrce::StreamId async_stream_id =
++                    client.get_middleware().datareader_reliable(async_reader_id) ?
 +                    dds::xrce::STREAMID_BUILTIN_RELIABLE : dds::xrce::STREAMID_BUILTIN_BEST_EFFORTS;
- 
-                 dds::xrce::READ_DATA_Payload auto_read_payload;
-                 auto_read_payload.object_id(create_payload.object_id());
+
+                 dds::xrce::READ_DATA_Payload async_payload;
+                 async_payload.object_id(create_payload.object_id());
 @@ -379,14 +385,14 @@ bool Processor<EndPoint>::process_create_submessage(
                  dc.max_bytes_per_second(0);
                  dc.min_pace_period() = 0;
                  read_spec.delivery_control(dc);
 -                read_spec.preferred_stream_id(dds::xrce::STREAMID_BUILTIN_BEST_EFFORTS);
-+                read_spec.preferred_stream_id(auto_read_stream_id);
++                read_spec.preferred_stream_id(async_stream_id);
                  read_spec.data_format(dds::xrce::FORMAT_DATA);
-                 auto_read_payload.read_specification(read_spec);
- 
+                 async_payload.read_specification(read_spec);
+
                  WriteFnArgs write_args;
                  write_args.client = client.shared_from_this();
                  write_args.client_key = client.get_client_key();
 -                write_args.stream_id = dds::xrce::STREAMID_BUILTIN_BEST_EFFORTS;
-+                write_args.stream_id = auto_read_stream_id;
++                write_args.stream_id = async_stream_id;
                  write_args.object_id = create_payload.object_id();
                  write_args.request_id = create_payload.request_id();
- 
+
+</content>
+</invoke>
