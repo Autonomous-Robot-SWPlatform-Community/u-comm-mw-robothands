@@ -3,12 +3,14 @@
 
 의존성 없음(표준 라이브러리). 포트 8787.
   GET  /            대시보드 페이지
-  GET  /report      진행 보고서(STEP1~3 요약) 페이지
+  GET  /report      진행 보고서 페이지 (dashboard/report.html 이 있을 때만)
   GET  /api/status    전체 상태 JSON (3초 캐시)
   POST /api/reboot    sonoff 파워 사이클 (백그라운드)
   POST /api/qos/build {"mode": one of QOS_MODES} — QoS 모드 빌드→배포→측정 (백그라운드)
 """
 import base64
+import os
+import shlex
 import hashlib
 import json
 import re
@@ -18,11 +20,30 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-BOARD = "root@192.0.2.100"
-SONOFF = "/home/swkim/robothands/.claude/skills/sonoff-power/scripts/sonoff.sh"
-BOARD_SH = "/home/swkim/robothands/.claude/skills/board-term/scripts/board.sh"
-BUILD_QOS_SH = "/home/swkim/robothands/rtworks2/scripts/build_qos.sh"
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent
+RTWORKS_DIR = HERE.parent
+
+
+def _load_env_local(path):
+    """rtworks/env.local (KEY=VALUE, # 주석) — 이미 설정된 환경변수가 우선."""
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        val = val.split(" #", 1)[0].strip().strip('"').strip("'")
+        os.environ.setdefault(key.strip(), val)
+
+
+_load_env_local(RTWORKS_DIR / "env.local")
+
+BOARD = os.environ.get("BOARD") or f"root@{os.environ.get('SRDK2_HOST', '192.0.2.100')}"
+SKILLS = RTWORKS_DIR / ".claude" / "skills"
+SONOFF = shlex.quote(str(SKILLS / "sonoff-power" / "scripts" / "sonoff.sh"))
+BOARD_SH = shlex.quote(str(SKILLS / "board-term" / "scripts" / "board.sh"))
+BUILD_QOS_SH = shlex.quote(str(RTWORKS_DIR / "scripts" / "build_qos.sh"))
 
 QOS_MODES = {
     "best_effort": "BEST_EFFORT",
@@ -323,8 +344,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, (HERE / "index.html").read_bytes(),
                        "text/html; charset=utf-8")
         elif self.path == "/report" or self.path.startswith("/report"):
-            self._send(200, (HERE / "report.html").read_bytes(),
-                       "text/html; charset=utf-8")
+            report = HERE / "report.html"
+            if report.is_file():
+                self._send(200, report.read_bytes(), "text/html; charset=utf-8")
+            else:
+                self._send(404, "report.html 없음 (로컬 전용 파일)\n",
+                           "text/plain; charset=utf-8")
         elif self.path == "/api/status":
             self._send(200, json.dumps(get_status_cached(), ensure_ascii=False))
         elif self.path == "/ws":
@@ -384,6 +409,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    port = 8787
+    port = int(os.environ.get("DASHBOARD_PORT", "8787"))
     print(f"robothands dashboard: http://0.0.0.0:{port}/")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
