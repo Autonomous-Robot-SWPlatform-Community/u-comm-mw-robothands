@@ -45,3 +45,7 @@ python3 remote.py -b t2080rdb
 - kernel : prototype
 - partition : prototype
 - builder : master
+
+## rtworks/ (RTWORKS2 micro-ROS client + SRDK-II Agent, 2026)
+STM32MP157D-EV1(RTWORKS2) micro-ROS client, SRDK-II micro-ROS Agent, 측정 대시보드.
+구성과 빌드 순서는 [rtworks/README.md](rtworks/README.md) 참조.
