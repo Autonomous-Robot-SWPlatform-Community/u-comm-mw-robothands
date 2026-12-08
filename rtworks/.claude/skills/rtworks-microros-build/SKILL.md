@@ -19,13 +19,13 @@ RTWORKS2의 진짜 소스는 우산 리포가 아니라 아래 **3개 리포**�
 | `git@git.example.internal:rtos/rtworks2/builder.git` | 통합 빌드 도구 (init.py/build.py) |
 | `git@git.example.internal:rtos/rtworks2/partition.git` | 파티션(앱) + 라이브러리(LWIP, mbedtls 등 서브모듈) |
 
-표준 위치: `/home/swkim/robothands/rtworks2/{kernel,builder,partition}`
+표준 위치: `rtworks2/{kernel,builder,partition}`
 BSP: **`stm32mp157d-ev1`** (STM32MP157D-EV1, ARM32) / 툴체인: `/opt/rtst/arm-none-eabi-13.2.0` (설치됨)
 
 ## 빠른 사용법
 
 ```bash
-BK=/home/swkim/robothands/.claude/skills/rtworks-microros-build/scripts/build.sh
+BK=.claude/skills/rtworks-microros-build/scripts/build.sh
 bash "$BK" all          # 클론+서브모듈+venv → init → build (idempotent)
 bash "$BK" build        # 소스만 고쳤을 때 재빌드
 bash "$BK" clean        # 클린 (이후 init부터 다시)
@@ -65,7 +65,7 @@ bash "$BK" check-net    # git 서버(VPN) 도달 확인
 ## 빌드 절차 (스크립트가 하는 일)
 
 ```bash
-cd /home/swkim/robothands/rtworks2
+cd rtworks2
 git clone git@git.example.internal:rtos/rtworks2/{partition,builder,kernel}.git   # 각각
 git -C partition submodule update --init --recursive   # ⚠️ 필수 — 없으면 cmake가 mbedtls 타깃 오류
 cd builder
@@ -96,15 +96,15 @@ python3 -m pip install --user jinja2 jsonschema        # ⚠️ 아래 "함정" 
 전체 파이프라인 (수정 종류별 진입점):
 
 ```bash
-MC=/home/swkim/robothands/microros_client
+MC=microros_client
 # (a) micro-ROS 라이브러리/패치/meta 수정 시:
 bash $MC/build.sh build-only && bash $MC/export.sh    # libmicroros.a → partition/lib/microros/
 # (b) 파티션 앱(src/microros/*)만 수정 시: (a) 불필요
-bash /home/swkim/robothands/.claude/skills/rtworks-microros-build/scripts/build.sh build
+bash .claude/skills/rtworks-microros-build/scripts/build.sh build
 # (c) 보드 검증 루프:
-bash /home/swkim/robothands/agent/check_comm.sh              # 상시 게이트
-bash /home/swkim/robothands/.claude/skills/board-term/scripts/board.sh clear stm32mp1
-bash /home/swkim/robothands/.claude/skills/sonoff-power/scripts/sonoff.sh cycle 5
+bash agent/check_comm.sh              # 상시 게이트
+bash .claude/skills/board-term/scripts/board.sh clear stm32mp1
+bash .claude/skills/sonoff-power/scripts/sonoff.sh cycle 5
 #   → UART: "publishing /rtworks_ping" / agent 로그: "datawriter created"
 #   → 수신: ssh root@192.0.2.100 "docker logs --tail 5 microros-sub"
 ```

@@ -50,7 +50,7 @@ Humble rmw_microxrcedds에는 xml 생성 모드가 없다(bin/refs만). 이 리�
 
 ## 검증 루프 (요약)
 
-1. `bash /home/swkim/robothands/agent/check_comm.sh --smoke` — agent 상시 게이트
+1. `bash agent/check_comm.sh --smoke` — agent 상시 게이트
 2. `./build.sh && ./export.sh` → rtworks-microros-build 스킬로 파티션 링크
 3. sonoff-power `cycle` → board-term `boot-check` → UART 로그
 4. agent 로그 `session established`/`create_datawriter` → SRDK-II subscriber 컨테이너 수신 확인

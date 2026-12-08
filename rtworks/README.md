@@ -21,7 +21,7 @@ STM32MP157D-EV1 (RTWORKS2)              SRDK-II (Linux, docker)                R
 | `partition/` | RTWORKS2 partition 에 얹는 micro-ROS 앱 overlay (`src/microros/`) + 통합 패치 + `apply.sh` |
 | `scripts/` | `build_qos.sh`(QoS 모드 고정 빌드), `rtworks2.pin`(RTWORKS2 기준 커밋) |
 | `dashboard/` | 상태 모니터·원격 리부트·QoS 빌드/측정 웹 UI (표준 라이브러리만, 포트 8787) |
-| `.claude/` | Claude Code 스킬/에이전트 (보드 시리얼 콘솔, Sonoff 전원, RTWORKS2 빌드) — `rtworks/` 에서 `claude` 실행 시 인식 |
+| `.claude/` | Claude Code 스킬/에이전트 (보드 시리얼 콘솔, Sonoff 전원, RTWORKS2 빌드) — `rtworks/` 에서 `claude` 실행 시 인식. 문서 속 경로는 `rtworks/` 기준 상대경로 |
 | `STEP1.md`~`STEP3.md`, `ARCHITECTURE.md` | 구축/측정 기록 |
 
 ## 준비

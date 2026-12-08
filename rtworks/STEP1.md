@@ -45,7 +45,7 @@
 ## 3. 새 디렉토리 구조
 
 ```
-/home/swkim/robothands/                ← 프로젝트 루트 (git)
+rtworks/                               ← 프로젝트 루트 (이 리포의 rtworks/)
 ├── ARCHITECTURE.md                    # 시스템 목표
 ├── STEP1.md                           # 이 문서
 ├── rtworks2/                          # RTWORKS2 시초 리포 3개 (fresh clone)

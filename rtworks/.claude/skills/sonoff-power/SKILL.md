@@ -18,7 +18,7 @@ HTTP API로 켜기/끄기/상태 조회/파워 사이클이 가능하다. **srdk
 ## 사용법
 
 ```bash
-SK=/home/swkim/robothands/.claude/skills/sonoff-power/scripts/sonoff.sh
+SK=.claude/skills/sonoff-power/scripts/sonoff.sh
 bash "$SK" on            # 전원 켜기
 bash "$SK" off           # 전원 끄기
 bash "$SK" state         # 현재 상태 한 줄 (ON / OFF)
@@ -41,7 +41,7 @@ curl "http://198.51.100.3/cm?cmnd=Status"        # → {"Status":{...,"Power":0|
 3. **부팅 검증 (권장)**: 전원 인가만으로 끝내지 말고 board-term 스킬로 부팅을 확인한다.
 
 ```bash
-BT=/home/swkim/robothands/.claude/skills/board-term/scripts/board.sh
+BT=.claude/skills/board-term/scripts/board.sh
 bash "$BT" start stm32mp1
 bash "$BT" clear stm32mp1          # (cycle 전에) 이전 로그 비우기
 bash "$SK" cycle 5

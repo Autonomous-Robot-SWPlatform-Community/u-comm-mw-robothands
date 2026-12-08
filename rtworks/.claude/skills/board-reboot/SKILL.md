@@ -47,7 +47,7 @@ bash scripts/request_reboot.sh stm32mp1 "새 FTL 파티션 이미지 TFTP 부팅
 
 ```bash
 # board-term 스킬의 board.sh 사용 (세션이 없으면 먼저 start)
-BT=/home/swkim/robothands/.claude/skills/board-term/scripts/board.sh
+BT=.claude/skills/board-term/scripts/board.sh
 bash "$BT" start stm32mp1
 bash "$BT" wait-reboot stm32mp1 180 180     # 재부팅 마커 감지 → 부팅 완료까지 캡처
 ```

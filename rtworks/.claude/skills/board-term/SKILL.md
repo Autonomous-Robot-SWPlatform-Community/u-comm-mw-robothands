@@ -35,7 +35,7 @@ bash scripts/board.sh list             # 보드 정의 + 장치/세션 상태
 ## 핵심 사용법 — `scripts/board.sh`
 
 > 아래 예시는 스킬 디렉터리 기준. 절대경로로 부르면 어디서든 동작한다:
-> `bash /home/swkim/robothands/.claude/skills/board-term/scripts/board.sh <cmd> ...`
+> `bash .claude/skills/board-term/scripts/board.sh <cmd> ...`
 
 | 명령 | 설명 |
 |------|------|

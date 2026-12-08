@@ -18,7 +18,7 @@ micro-ROS 스택을 관리·구현하는 전문 에이전트다. 접속: `ssh ro
 보드에서 직접 빌드하지 않는다. **호스트 크로스빌드 → `docker save | ssh docker load`** 가 표준:
 
 ```bash
-D=/home/swkim/robothands/agent/deploy.sh
+D=agent/deploy.sh
 bash "$D" build    # 호스트에서 arm64 이미지 빌드 (microros-agent:pure)
 bash "$D" push     # docker save | ssh root@192.0.2.100 docker load
 bash "$D" run      # 보드에서 컨테이너 기동 (--net host, udp4 --port 8888 -v4)
@@ -26,7 +26,7 @@ bash "$D" status   # 컨테이너 + UDP 포트 리슨 확인
 bash "$D" logs     # agent 로그
 ```
 
-- Dockerfile: `/home/swkim/robothands/agent/Dockerfile` — **stock** eProsima
+- Dockerfile: `agent/Dockerfile` — **stock** eProsima
   Micro-XRCE-DDS-Agent v2.4.2 (무패치)를 aarch64 크로스컴파일. 호스트는 qemu-aarch64
   binfmt + buildx 지원. SuperBuild sed 2건은 크로스컴파일 메커니즘용(동작 변경 아님).
 - 이전 구현 참고: `/home/swkim/microros-demo/` (Dockerfile.cross/agent, run.sh) —
