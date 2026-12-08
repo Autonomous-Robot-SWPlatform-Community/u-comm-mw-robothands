@@ -1,0 +1,5 @@
+# RTWORKS2 기준 커밋 — 이 리포의 partition overlay/패치가 검증된 조합
+# (rtworks-microros-build 스킬의 build.sh setup 이 클론 후 이 커밋으로 checkout 한다)
+kernel    844f7747d1238baf4b6c405911080578d1b0435f
+builder   a8227995d990019ca3f4572dff098ba4ed24039c
+partition 3bba2a458e664a442090fd5f2cd162b1bbfdc297

@@ -7,7 +7,9 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/install"
-DST="${PARTITION_DIR:-/home/swkim/robothands/rtworks2/partition}/lib/microros"
+RTWORKS_DIR="$(cd "$HERE/.." && pwd)"
+[ -f "$RTWORKS_DIR/env.local" ] && . "$RTWORKS_DIR/env.local"
+DST="${PARTITION_DIR:-${RTWORKS_ROOT:-$RTWORKS_DIR/rtworks2}/partition}/lib/microros"
 
 [ -f "$SRC/libmicroros.a" ] || { echo "[ERROR] $SRC/libmicroros.a 없음 — ./build.sh 먼저" >&2; exit 1; }
 

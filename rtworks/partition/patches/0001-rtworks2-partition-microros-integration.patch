@@ -46,9 +46,9 @@ index 083f0e733..77bac8cb9 100644
 +
 +static ethernet_config_t eth_config = {
 +    .eth_interface = 0,
-+    .ip_addr = "192.0.2.50",
-+    .netmask = "255.255.255.0",
-+    .gateway = "192.0.2.1",
++    .ip_addr = MICROROS_CLIENT_IP,
++    .netmask = MICROROS_CLIENT_NETMASK,
++    .gateway = MICROROS_CLIENT_GW,
 +    .mac_addr = NULL,
 +};
 +

@@ -2,7 +2,8 @@
 # build.sh — RTWORKS2 (stm32mp157d-ev1) 클론/설정/빌드 자동화
 #
 # 사용법:
-#   build.sh setup          리포 3개 클론 + 서브모듈 + venv/의존성 설치 (idempotent)
+#   build.sh setup          리포 3개 클론 + 기준 커밋 checkout + 서브모듈 + venv/의존성 설치 (idempotent)
+#                           + micro-ROS overlay 적용 (rtworks/partition/apply.sh)
 #   build.sh init           builder init.py (BSP=stm32mp157d-ev1)
 #   build.sh build          builder build.py → /private/tftpboot 에 아티팩트 배포
 #   build.sh all            setup → init → build
@@ -10,21 +11,27 @@
 #   build.sh check-net      git 서버(VPN) 도달 가능 여부 확인
 #
 # 환경변수:
-#   RTWORKS_ROOT   기본 /home/swkim/robothands/rtworks2
-#   BSP            기본 stm32mp157d-ev1
+#   RTWORKS_ROOT          기본 rtworks/rtworks2
+#   BSP                   기본 stm32mp157d-ev1
+#   RTWORKS2_GIT_BASE     RTWORKS2 git 베이스 URL (env.local)
+#   RTWORKS2_GIT_HOST_IP  git 서버 IP — 도달성 확인용 (env.local)
+#   RTWORKS2_NO_PIN=1     기준 커밋(scripts/rtworks2.pin) checkout 생략
 set -euo pipefail
 
-RTWORKS_ROOT="${RTWORKS_ROOT:-/home/swkim/robothands/rtworks2}"
+RTWORKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+[ -f "$RTWORKS_DIR/env.local" ] && . "$RTWORKS_DIR/env.local"
+RTWORKS_ROOT="${RTWORKS_ROOT:-$RTWORKS_DIR/rtworks2}"
 BSP="${BSP:-stm32mp157d-ev1}"
-GIT_BASE="git@git.example.internal:rtos/rtworks2"
-GIT_HOST_IP="203.0.113.14"
+GIT_BASE="${RTWORKS2_GIT_BASE:-git@git.example.internal:rtos/rtworks2}"
+GIT_HOST_IP="${RTWORKS2_GIT_HOST_IP:-203.0.113.14}"
+PIN_FILE="$RTWORKS_DIR/scripts/rtworks2.pin"
 BUILDER="$RTWORKS_ROOT/builder"
 PY="$BUILDER/venv/bin/python"
 
 check_net() {
     if ! ping -c1 -W3 "$GIT_HOST_IP" >/dev/null 2>&1; then
+        echo "ERROR: git 서버($GIT_BASE, $GIT_HOST_IP) 도달 불가 — VPN 확인 필요." >&2
         cat >&2 <<'EOF'
-ERROR: git.example.internal(203.0.113.14) 도달 불가 — VPN 확인 필요.
   1) VPN 기동(사용자가 직접):
      sudo openvpn --config /etc/openvpn/client/vpn-client.ovpn \
        --auth-user-pass /etc/openvpn/client/vpn-client.creds --daemon
@@ -48,6 +55,13 @@ setup() {
             echo "== $r: already cloned =="
         fi
     done
+    if [ "${RTWORKS2_NO_PIN:-0}" != 1 ]; then
+        while read -r r rev; do
+            case "$r" in ""|\#*) continue ;; esac
+            echo "== pin $r -> ${rev:0:9} =="
+            git -C "$r" checkout -q "$rev"
+        done < "$PIN_FILE"
+    fi
     echo "== partition submodules =="
     git -C partition submodule update --init --recursive
 
@@ -61,6 +75,8 @@ setup() {
 
     sudo -n true 2>/dev/null && sudo mkdir -p /private/tftpboot && sudo chmod o+w /private/tftpboot || true
     [ -w /private/tftpboot ] || { echo "ERROR: /private/tftpboot 쓰기 불가 — sudo mkdir -p /private/tftpboot && sudo chmod o+w /private/tftpboot" >&2; exit 1; }
+    echo "== micro-ROS overlay =="
+    bash "$RTWORKS_DIR/partition/apply.sh" "$RTWORKS_ROOT/partition"
     echo "setup done"
 }
 

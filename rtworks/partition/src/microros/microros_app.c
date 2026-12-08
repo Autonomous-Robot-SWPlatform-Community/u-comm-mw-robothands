@@ -55,8 +55,8 @@
 #error "MICROROS_QOS_MODE must be 0..3"
 #endif
 
-#define AGENT_IP        "192.0.2.100"
-#define AGENT_PORT      8888
+#define AGENT_IP        MICROROS_AGENT_IP
+#define AGENT_PORT      MICROROS_AGENT_PORT
 #define CLIENT_KEY_BASE 0xCA000000u
 
 #define PING_TOPIC      "rtworks_ping"
