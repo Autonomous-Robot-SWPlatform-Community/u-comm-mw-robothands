@@ -9,8 +9,11 @@
 # 종료 코드: 0=OK, 1=agent 다운/포트 미리슨, 2=세션 스모크 실패
 set -uo pipefail
 
-BOARD="${BOARD:-root@192.0.2.100}"
-PORT="${PORT:-8888}"
+RTWORKS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+[ -f "$RTWORKS_DIR/env.local" ] && . "$RTWORKS_DIR/env.local"
+SRDK2_HOST="${SRDK2_HOST:-192.0.2.100}"
+BOARD="${BOARD:-root@$SRDK2_HOST}"
+PORT="${PORT:-${AGENT_PORT:-8888}}"
 NAME="${NAME:-microros-agent-pure}"
 SMOKE_IMAGE="${SMOKE_IMAGE:-microros-demo:source}"
 
@@ -28,7 +31,7 @@ if [ "${1:-}" = "--smoke" ]; then
     echo "== [3/3] XRCE session smoke =="
     before=$(ssh -o BatchMode=yes "$BOARD" "docker logs $NAME 2>&1 | grep -ac 'session established'")
     timeout 10 docker run --rm --network host -e RMW_IMPLEMENTATION=rmw_microxrcedds "$SMOKE_IMAGE" \
-        bash -c "source /uros_ws/install/local_setup.sh && /uros_ws/install/microros_demo/lib/microros_demo/publisher 192.0.2.100 $PORT" \
+        bash -c "source /uros_ws/install/local_setup.sh && /uros_ws/install/microros_demo/lib/microros_demo/publisher $SRDK2_HOST $PORT" \
         >/dev/null 2>&1
     after=$(ssh -o BatchMode=yes "$BOARD" "docker logs $NAME 2>&1 | grep -ac 'session established'")
     if [ "${after:-0}" -gt "${before:-0}" ]; then

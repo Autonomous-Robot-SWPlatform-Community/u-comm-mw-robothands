@@ -1,5 +1,8 @@
 rtworks2/
-microros_client/
 .omc/
 *.ovpn
 *.creds
+env.local
+__pycache__/
+dashboard/server.log
+dashboard/report.html

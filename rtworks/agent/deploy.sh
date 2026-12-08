@@ -10,9 +10,11 @@
 #   deploy.sh all       build → push → run → status
 set -euo pipefail
 
-BOARD="${BOARD:-root@192.0.2.100}"
+RTWORKS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+[ -f "$RTWORKS_DIR/env.local" ] && . "$RTWORKS_DIR/env.local"
+BOARD="${BOARD:-root@${SRDK2_HOST:-192.0.2.100}}"
 IMAGE="${IMAGE:-microros-agent:async}"
-PORT="${PORT:-8888}"
+PORT="${PORT:-${AGENT_PORT:-8888}}"
 NAME="${NAME:-microros-agent-pure}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 

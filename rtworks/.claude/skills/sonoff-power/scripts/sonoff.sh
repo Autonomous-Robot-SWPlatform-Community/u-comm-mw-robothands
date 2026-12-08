@@ -9,8 +9,11 @@
 #   sonoff.sh cycle [초]    전원 리부팅: off → 대기(기본 5초) → on
 #
 # 환경변수:
-#   SONOFF_HOST   Sonoff IP (기본 198.51.100.3)
+#   SONOFF_HOST   Sonoff IP (기본: rtworks/env.local 의 SONOFF_HOST)
 set -euo pipefail
+
+RTWORKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+[ -f "$RTWORKS_DIR/env.local" ] && . "$RTWORKS_DIR/env.local" || true
 
 SONOFF_HOST="${SONOFF_HOST:-198.51.100.3}"
 BASE="http://${SONOFF_HOST}/cm"
