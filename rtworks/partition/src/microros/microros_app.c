@@ -69,7 +69,7 @@
 #define APPCHECK(tag, cond)                                   \
   do {                                                        \
     if (!(cond)) {                                            \
-      printf("[micro-ROS] %s FAILED (line %d)\n", tag, __LINE__); \
+      (void)printf("[micro-ROS] %s FAILED (line %d)\n", tag, __LINE__); \
       return;                                                 \
     }                                                         \
   } while (0)
@@ -84,7 +84,7 @@ static volatile int64_t g_pong_t1 = 0;
 
 static int64_t now_ns(void) {
   struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
+  (void)clock_gettime(CLOCK_MONOTONIC, &ts);
   return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
@@ -177,7 +177,7 @@ static int rtt_full_once(rcutils_allocator_t *alloc, int iter,
       }
       next_ping = t + PING_PERIOD_NS;
     }
-    rclc_executor_spin_some(&executor, RCL_MS_TO_NS(1));
+    (void)rclc_executor_spin_some(&executor, RCL_MS_TO_NS(1));
   }
   if (!g_got_pong) { ret = 5; goto out; }
 
@@ -196,7 +196,7 @@ out:
   if (has_support) { rcl_ret_t rc = rclc_support_fini(&support); (void)rc; }
   { rcl_ret_t rc = rcl_init_options_fini(&init_options); (void)rc; }
   if (ret != 0) {
-    printf("[RTTF] iter=%d FAILED at step %d\n", iter, ret);
+    (void)printf("[RTTF] iter=%d FAILED at step %d\n", iter, ret);
   }
   return ret;
 }
@@ -218,10 +218,10 @@ static void run_rtt_variant(const char *tag, rmw_qos_reliability_policy_t rel,
       s_first[ok] = v_f;
       s_rtt[ok] = v_r;
       sum_pings += v_p;
-      printf("[%s] iter=%d session=%" PRId64 "us node=%" PRId64
-             "us ent=%" PRId64 "us first_pong=%" PRId64 "us rtt=%" PRId64
-             "us pings=%d total=%" PRId64 "us\n",
-             tag, iter, v_s, v_n, v_e, v_f, v_r, v_p, s_total[ok]);
+      (void)printf("[%s] iter=%d session=%" PRId64 "us node=%" PRId64
+                   "us ent=%" PRId64 "us first_pong=%" PRId64 "us rtt=%" PRId64
+                   "us pings=%d total=%" PRId64 "us\n",
+                   tag, iter, v_s, v_n, v_e, v_f, v_r, v_p, s_total[ok]);
       ok++;
     }
     TIMED_WAIT(RTT_GAP_NS, a653_ret);
@@ -233,25 +233,25 @@ static void run_rtt_variant(const char *tag, rmw_qos_reliability_policy_t rel,
     qsort(s_total, ok, sizeof(int64_t), cmp_i64);
     qsort(s_first, ok, sizeof(int64_t), cmp_i64);
     qsort(s_rtt, ok, sizeof(int64_t), cmp_i64);
-    printf("[%s-STAT] n=%d/%d total avg=%" PRId64 "us min=%" PRId64
-           "us p50=%" PRId64 "us p90=%" PRId64 "us p99=%" PRId64
-           "us max=%" PRId64 "us\n",
-           tag, ok, RTT_ITERS, sum / ok, s_total[0], s_total[ok / 2],
-           s_total[(ok * 9) / 10], s_total[(ok * 99) / 100], s_total[ok - 1]);
-    printf("[%s-STAT] first_pong p50=%" PRId64 "us max=%" PRId64
-           "us | wire-rtt p50=%" PRId64 "us max=%" PRId64
-           "us | avg_pings=%" PRId64 "\n",
-           tag, s_first[ok / 2], s_first[ok - 1], s_rtt[ok / 2], s_rtt[ok - 1],
-           sum_pings / ok);
+    (void)printf("[%s-STAT] n=%d/%d total avg=%" PRId64 "us min=%" PRId64
+                 "us p50=%" PRId64 "us p90=%" PRId64 "us p99=%" PRId64
+                 "us max=%" PRId64 "us\n",
+                 tag, ok, RTT_ITERS, sum / ok, s_total[0], s_total[ok / 2],
+                 s_total[(ok * 9) / 10], s_total[(ok * 99) / 100], s_total[ok - 1]);
+    (void)printf("[%s-STAT] first_pong p50=%" PRId64 "us max=%" PRId64
+                 "us | wire-rtt p50=%" PRId64 "us max=%" PRId64
+                 "us | avg_pings=%" PRId64 "\n",
+                 tag, s_first[ok / 2], s_first[ok - 1], s_rtt[ok / 2], s_rtt[ok - 1],
+                 sum_pings / ok);
   } else {
-    printf("[%s-STAT] no successful samples\n", tag);
+    (void)printf("[%s-STAT] no successful samples\n", tag);
   }
 }
 
 void microros_app_process(void) {
-  printf("[micro-ROS] QoS mode: %s\n", QOS_MODE_NAME);
-  printf("[micro-ROS] FULL-RTT harness start (agent %s:%d)\n",
-         AGENT_IP, AGENT_PORT);
+  (void)printf("[micro-ROS] QoS mode: %s\n", QOS_MODE_NAME);
+  (void)printf("[micro-ROS] FULL-RTT harness start (agent %s:%d)\n",
+               AGENT_IP, AGENT_PORT);
 
   APPCHECK("udp_args_init",
            microros_udp_args_init(&g_udp_args, AGENT_IP, AGENT_PORT));
@@ -264,11 +264,11 @@ void microros_app_process(void) {
   rcutils_allocator_t allocator = microros_get_allocator();
   RETURN_CODE_TYPE a653_ret = NO_ERROR;
 
-  printf("[micro-ROS] pong sub %s x%d\n", QOS_MODE_NAME, RTT_ITERS);
+  (void)printf("[micro-ROS] pong sub %s x%d\n", QOS_MODE_NAME, RTT_ITERS);
   run_rtt_variant(QOS_MODE_NAME, QOS_MODE_REL, QOS_MODE_ASYNC, &allocator,
                   &a653_ret);
 
-  printf("[micro-ROS] FULL-RTT done\n");
+  (void)printf("[micro-ROS] FULL-RTT done\n");
   for (;;) {
     TIMED_WAIT(1000000000LL, &a653_ret);
   }

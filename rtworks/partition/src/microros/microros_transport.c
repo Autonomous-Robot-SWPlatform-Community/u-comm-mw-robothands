@@ -8,7 +8,7 @@ bool microros_udp_open(uxrCustomTransport *transport) {
 
   args->fd = lwip_socket(AF_INET, SOCK_DGRAM, 0);
   if (args->fd < 0) {
-    printf("[micro-ROS] UDP socket creation failed\n");
+    (void)printf("[micro-ROS] UDP socket creation failed\n");
     return false;
   }
   return true;
@@ -65,13 +65,13 @@ size_t microros_udp_read(uxrCustomTransport *transport, uint8_t *buffer,
 
 bool microros_udp_args_init(microros_udp_args_t *args, const char *agent_ip,
                             uint16_t agent_port) {
-  memset(&args->agent_addr, 0, sizeof(args->agent_addr));
+  (void)memset(&args->agent_addr, 0, sizeof(args->agent_addr));
   args->agent_addr.sin_family = AF_INET;
   args->agent_addr.sin_port = lwip_htons(agent_port);
   args->fd = -1;
 
   if (lwip_inet_pton(AF_INET, agent_ip, &args->agent_addr.sin_addr) != 1) {
-    printf("[micro-ROS] Invalid agent IP: %s\n", agent_ip);
+    (void)printf("[micro-ROS] Invalid agent IP: %s\n", agent_ip);
     return false;
   }
   return true;
