@@ -66,12 +66,12 @@
 #define RTT_TIMEOUT_NS  (10LL * 1000 * 1000 * 1000)
 #define RTT_GAP_NS      (300LL * 1000 * 1000)
 
-#define APPCHECK(tag, cond)                                   \
-  do {                                                        \
-    if (!(cond)) {                                            \
+#define APPCHECK(tag, cond)                                             \
+  do {                                                                  \
+    if (!(cond)) {                                                      \
       (void)printf("[micro-ROS] %s FAILED (line %d)\n", tag, __LINE__); \
-      return;                                                 \
-    }                                                         \
+      return;                                                           \
+    }                                                                   \
   } while (0)
 
 static microros_udp_args_t g_udp_args;
