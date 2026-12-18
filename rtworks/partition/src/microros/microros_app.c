@@ -109,11 +109,15 @@ static int rtt_full_once(rcutils_allocator_t *alloc, int iter,
                          int64_t *o_session, int64_t *o_node, int64_t *o_ent,
                          int64_t *o_first, int64_t *o_rtt, int *o_pings) {
   rcl_init_options_t init_options = rcl_get_zero_initialized_init_options();
-  if (rcl_init_options_init(&init_options, *alloc) != RCL_RET_OK) return 1;
+  if (rcl_init_options_init(&init_options, *alloc) != RCL_RET_OK) {
+    return 1;
+  }
   rmw_init_options_t *rmw_options =
       rcl_init_options_get_rmw_init_options(&init_options);
   uint32_t key = CLIENT_KEY_BASE | ((uint32_t)now_ns() & 0x00FFFFFFu);
-  if (rmw_uros_options_set_client_key(key, rmw_options) != RMW_RET_OK) return 1;
+  if (rmw_uros_options_set_client_key(key, rmw_options) != RMW_RET_OK) {
+    return 1;
+  }
 
   int ret = 0;
   rclc_support_t support;
@@ -229,7 +233,9 @@ static void run_rtt_variant(const char *tag, rmw_qos_reliability_policy_t rel,
 
   if (ok > 0) {
     int64_t sum = 0;
-    for (int i = 0; i < ok; i++) sum += s_total[i];
+    for (int i = 0; i < ok; i++) {
+      sum += s_total[i];
+    }
     qsort(s_total, ok, sizeof(int64_t), cmp_i64);
     qsort(s_first, ok, sizeof(int64_t), cmp_i64);
     qsort(s_rtt, ok, sizeof(int64_t), cmp_i64);
